@@ -16,7 +16,9 @@ import { BIOME_VALID_WEATHERS, getValidWeatherForBiome } from '../../utils/weath
 import { isPlayerInvincible } from '../../utils/invincibility';
 import { advanceElementalPropagation } from '../../utils/elemental';
 import { SeasonEngine } from '../../engine/environment/SeasonEngine';
+import { isLuggageFollower, tryTriggerLuggageBossEvent } from '../../utils/luggageCompanion';
 import { TurnEnvironmentResult, FoodBuff } from './types';
+import { nextRunInt, nextRunRandom, runChance } from '../../engine/rules/DeterministicRng';
 
 function safeDispatchEffect(detail: any) {
   if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
@@ -147,7 +149,7 @@ export function resolvePlayerStatusAndEnvironment(
     .map((spl, idx) => {
       const curIntensity = typeof spl.intensity === 'number' ? spl.intensity : 2;
       const id = spl.id || `splatter_${spl.x}_${spl.y}_${idx}`;
-      if (Math.random() < 0.04) {
+      if (runChance(0.04)) {
         return { ...spl, id, intensity: curIntensity - 1 };
       }
       return { ...spl, id, intensity: curIntensity };
@@ -207,7 +209,7 @@ export function resolvePlayerStatusAndEnvironment(
     const allowedWeathers = BIOME_VALID_WEATHERS[currentBiome] || BIOME_VALID_WEATHERS.forest;
     const candidates = allowedWeathers.filter(w => w !== prev.weather);
     const randomWeather = candidates.length > 0 
-      ? candidates[Math.floor(Math.random() * candidates.length)]
+      ? candidates[nextRunInt(0, candidates.length - 1)]
       : allowedWeathers[0];
     nextWeather = randomWeather;
     
@@ -230,7 +232,7 @@ export function resolvePlayerStatusAndEnvironment(
 
     staticLogs.push(`🌌 SOVEREIGN GM RITUAL: The autonomous Game Master has invoked "${rName}"! The regional ${currentBiome.toUpperCase()} climate transitioned to ${wLabel}.`);
   } else if (prev.isOverworld && !prev.gmAutonomousWeather && updatedStats.turnsPlayed % (prev.gmWeatherInterval || 120) === 0) {
-    const roll = Math.random();
+    const roll = nextRunRandom();
     if (currentBiome === 'desert') {
       nextWeather = roll > 0.70 ? 'sandstorm' : (roll > 0.50 ? 'foggy' : 'clear');
     } else if (currentBiome === 'tundra') {
@@ -335,8 +337,8 @@ export function resolvePlayerStatusAndEnvironment(
   if (updatedStats.turnsPlayed % gmSpawnInterval === 0 && activeMonstersCount < maxActiveRoaming) {
     let spawnedCoordinate: { x: number; y: number } | null = null;
     for (let attempt = 0; attempt < 40; attempt++) {
-      const dx = (Math.random() > 0.5 ? 1 : -1) * (Math.floor(Math.random() * 11) + 20);
-      const dy = (Math.random() > 0.5 ? 1 : -1) * (Math.floor(Math.random() * 11) + 20);
+      const dx = (runChance(0.5) ? 1 : -1) * nextRunInt(20, 30);
+      const dy = (runChance(0.5) ? 1 : -1) * nextRunInt(20, 30);
       const rx = px + dx;
       const ry = py + dy;
 
@@ -352,12 +354,12 @@ export function resolvePlayerStatusAndEnvironment(
 
     if (spawnedCoordinate) {
       const curDepth = prev.playerStats.depth || 1;
-      const roll = Math.random();
+      const roll = nextRunRandom();
       let spawnedType = EnemyType.Rat;
       if (roll < 0.08) {
         spawnedType = EnemyType.LootGoblin;
       } else {
-        const rolled = SpawnTableRegistry.rollEnemy('dungeon_standard', curDepth);
+        const rolled = SpawnTableRegistry.rollEnemy('dungeon_standard', curDepth, 1, nextRunRandom);
         spawnedType = (rolled as EnemyType) || EnemyType.Rat;
       }
 
@@ -370,7 +372,7 @@ export function resolvePlayerStatusAndEnvironment(
       const enemyDmgMultiplier = typeof window !== 'undefined' ? ((window as any).arenaEnemyDamageMultiplier || 1.0) : 1.0;
 
       const newRoamingEnemy: Enemy = {
-        id: `gm_spawned_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
+        id: `gm_spawned_${updatedStats.turnsPlayed}_${nextRunInt(1000, 9999)}`,
         x: spawnedCoordinate.x,
         y: spawnedCoordinate.y,
         type: spawnedType,
@@ -384,7 +386,7 @@ export function resolvePlayerStatusAndEnvironment(
         color: enemyTemplate.color,
         char: enemyTemplate.char,
         state: EnemyState.Chasing,
-        isElite: Math.random() > 0.80 || isBoss,
+        isElite: runChance(0.20) || isBoss,
         isBoss: isBoss,
         patrolPath: [{ x: spawnedCoordinate.x, y: spawnedCoordinate.y }],
         patrolIndex: 0,
@@ -400,6 +402,47 @@ export function resolvePlayerStatusAndEnvironment(
     }
   }
 
+  // 9.4 Decrement Guild Companion Expedition Quests
+  if (prev.activeCompanionQuests && prev.activeCompanionQuests.length > 0) {
+    const nextCompanionQuests = prev.activeCompanionQuests.map((quest) => {
+      if (quest.durationTurns > 0) {
+        const remaining = quest.durationTurns - 1;
+        if (remaining === 0) {
+          const folName = prev.followers?.find((f) => f && f.id === quest.followerId)?.name || 'Companion';
+          staticLogs.push(`📬 [EXPEDITION COMPLETE]: ${folName} has returned from [${quest.title}]! Open the Guild tab to claim rewards.`);
+        }
+        return { ...quest, durationTurns: remaining };
+      }
+      return quest;
+    });
+    gmStateUpdates = {
+      ...gmStateUpdates,
+      activeCompanionQuests: nextCompanionQuests,
+    };
+  }
+
+  // 9.5 Random Event: Angry Luggage Minor Boss Encounter (occurs until subdued as rare companion)
+  if (updatedStats.turnsPlayed >= 80 && updatedStats.turnsPlayed % 60 === 0 && runChance(0.14)) {
+    const lugEvent = tryTriggerLuggageBossEvent({
+      followers: prev.followers,
+      enemies: nextEnemies,
+      playerX: px,
+      playerY: py,
+      map: prev.map,
+      playerStats: updatedStats,
+      chaosScore: prev.chaosScore,
+      biome: prev.biome,
+      caravanTravel: prev.caravanTravel,
+    });
+    if (lugEvent.spawned && lugEvent.enemy) {
+      nextEnemies.push(lugEvent.enemy);
+      if (lugEvent.logText) {
+        staticLogs.push(lugEvent.logText);
+      }
+      safeDispatchEffect({ x: lugEvent.enemy.x, y: lugEvent.enemy.y, text: '🧳 ANGRY CHEST!', type: 'dmg' });
+    }
+  }
+
   // 10. Cellular Elemental Propagation (Fire spread, Ice freeze/melt, Gas deflagration, Steam, Shock)
   const elemRes = advanceElementalPropagation(prev, px, py);
   if (elemRes.playerDamage > 0) {
@@ -409,9 +452,11 @@ export function resolvePlayerStatusAndEnvironment(
     for (const ed of elemRes.entityDamages) {
       const targetIdx = nextEnemies.findIndex((e) => e.id === ed.entityId);
       if (targetIdx !== -1) {
+        const target = nextEnemies[targetIdx];
+        const minHp = target.isFollower && isLuggageFollower(target) ? 1 : 0;
         nextEnemies[targetIdx] = {
-          ...nextEnemies[targetIdx],
-          hp: Math.max(0, nextEnemies[targetIdx].hp - ed.damage),
+          ...target,
+          hp: Math.max(minHp, target.hp - ed.damage),
         };
       }
     }

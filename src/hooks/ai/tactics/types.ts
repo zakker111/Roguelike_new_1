@@ -7,20 +7,23 @@ import {
   Enemy,
   GameState,
   PlayerEffect,
+  PlayerStats,
   EquipmentItem,
-  CaravanTravelState
+  CaravanTravelState,
+  Scar,
+  SoundCallback
 } from '../../../types';
 import { SpatialEntityGrid } from '../../../utils/spatial';
 import { DefeatedEnemyCounts } from '../types';
 
-export function safeDispatchEffect(detail: any) {
+export function safeDispatchEffect(detail: Record<string, unknown>) {
   if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
     const ev = new CustomEvent('spawn-game-effect', { detail });
     window.dispatchEvent(ev);
   }
 }
 
-export function safeDispatchProjectile(detail: any) {
+export function safeDispatchProjectile(detail: Record<string, unknown>) {
   if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
     const ev = new CustomEvent('spawn-projectile', { detail });
     window.dispatchEvent(ev);
@@ -37,13 +40,13 @@ export interface HostileAIParams {
   nextGuardsHostile: boolean;
   nextEnemies: Enemy[];
   updatedEnemiesList: Enemy[];
-  updatedStats: any;
+  updatedStats: PlayerStats;
   nextArmor?: EquipmentItem;
   nextHelmet?: EquipmentItem;
   nextGloves?: EquipmentItem;
   nextBoots?: EquipmentItem;
   nextShield?: EquipmentItem;
-  activeScars: any[];
+  activeScars: Scar[];
   updatedEffects: PlayerEffect[];
   nextCaravanTravel?: CaravanTravelState;
   nextDefeatedCounts: DefeatedEnemyCounts;
@@ -54,7 +57,7 @@ export interface HostileAIParams {
   lastAttackerX?: number;
   lastAttackerY?: number;
   staticLogs: string[];
-  playSound: (soundName: string, options?: any) => void;
+  playSound: SoundCallback;
   applyDamageToEnemy: (target: Enemy, damage: number) => boolean;
 }
 
@@ -66,7 +69,7 @@ export interface HostileActionResult {
   nextGloves?: EquipmentItem;
   nextBoots?: EquipmentItem;
   nextShield?: EquipmentItem;
-  activeScars: any[];
+  activeScars: Scar[];
   updatedEffects: PlayerEffect[];
   nextCaravanTravel?: CaravanTravelState;
   nextDefeatedCounts: DefeatedEnemyCounts;
@@ -88,13 +91,13 @@ export interface AITacticContext {
   nextGuardsHostile: boolean;
   nextEnemies: Enemy[];
   updatedEnemiesList: Enemy[];
-  updatedStats: any;
+  updatedStats: PlayerStats;
   nextArmor?: EquipmentItem;
   nextHelmet?: EquipmentItem;
   nextGloves?: EquipmentItem;
   nextBoots?: EquipmentItem;
   nextShield?: EquipmentItem;
-  activeScars: any[];
+  activeScars: Scar[];
   updatedEffects: PlayerEffect[];
   nextCaravanTravel?: CaravanTravelState;
   nextDefeatedCounts: DefeatedEnemyCounts;
@@ -105,7 +108,7 @@ export interface AITacticContext {
   lastAttackerX?: number;
   lastAttackerY?: number;
   staticLogs: string[];
-  playSound: (soundName: string, options?: any) => void;
+  playSound: SoundCallback;
   applyDamageToEnemy: (target: Enemy, damage: number) => boolean;
   // Pre-calculated spatial & perception context
   allActiveEntities: Enemy[];

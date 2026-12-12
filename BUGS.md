@@ -1,8 +1,32 @@
 # Game Bug Tracking & Resolution Register
 
+
 ## 🟢 Resolved Issue Registry & Root Cause Analysis
 
 ### Recent Gameplay, AI, UI & Stability Resolutions
+
+- **[RESOLVED] Tavern & Building Ladders Warping to Dungeon Depth 1 / Chunk Map Corruption (v8.17.0)**
+  - **What was reported / Fixed**: Climbing a tavern or multi-story building ladder (`StairsUp` / `StairsDown` / `G` key / `<` or `>`) could fall through into `descendToDungeonFirstFloor` and warp the player into Abyss Floor 1, or overwrite second/ground-floor overworld chunk maps.
+  - **Root Cause & Fix**:
+    1. In `/src/hooks/input/useKeyboardControls.ts`, `<` and `>` stair hotkeys handled `isOverworld` without returning early, letting overworld stairs trigger dungeon depth transitions. Added unconditional `return;` inside `if (currentGS.isOverworld)`.
+    2. In `/src/hooks/app/useGKeyInteraction.ts`, dungeon stair descent wasn't strictly gated behind `else` when `isOverworld` is false.
+    3. In `/src/hooks/useWorldInteraction.ts`, added `gameStateRef` + reducer floor boundary guards (`overworldZ`), verified `secondFloorMap` existence, and invalidated canvas/chunk caches cleanly.
+    4. In `/src/hooks/usePlayerMovement.ts`, `climbStairsUpToOverworld` and `descendToDungeonFirstFloor` now reset `overworldZ: 0` and spread existing `overworldChunks[currentChunkKey]` so `secondFloorMap`, `towns`, `dungeons`, `pois`, and `watchtower` remain intact.
+
+- **[RESOLVED] Guild HQ, Plot Placement, Safehouse Stash, Faction Tactics & Expedition Countdown Bugs (v8.17.0)**
+  - **What was reported / Fixed**: Purchasing a Guild House/Safehouse in `(0,0)` could overwrite town tiles awkwardly, guild operations lacked ground-floor/overworld guards, faction war tactic controls pointed at `'chunk_0_0'`/`'chunk_1_0'` instead of real territory IDs, and companion expeditions never counted down or returned actors properly.
+  - **Root Cause & Fix**:
+    1. In `/src/world/town/townChunkGenerator.ts`, replaced hardcoded `{ x: 38, y: 4 }` guild plot placement with `isGuildPlotClear` spiral search respecting shifted buildings, 1-tile door/signpost buffers, crossroads, town square, and harbor boundaries; updated `useGKeyInteraction.ts` signpost lookup to detect the dynamic tile dynamically.
+    2. In `/src/components/guild/useGuildOperations.ts`, gated `isTownCenter`/`isTown` behind ground-floor overworld checks (`overworldZ === 0`), dynamically placed the Guild Merchant Agent inside the located guild house, excluded Luggage/dead followers from wilderness guard duty, preserved `assignedGuard` across all stash mutations, fixed `handleBuyTactic` territory updates, integrated `applyPlayerXpAndLevelUps` for claim rewards, and handled Luggage/actor removal/respawn cleanly.
+    3. In `/src/components/guild/GuildFactionWarPanel.tsx`, replaced invalid `'chunk_0_0'`/`'chunk_1_0'` target IDs with `'borderlands'` and `'moonshadow_cove'`.
+    4. In `/src/hooks/ai/aiTurnEnvironment.ts`, decremented `activeCompanionQuests[].durationTurns` each turn and logged completion notices at `0`.
+
+- **[RESOLVED] Special Follower Spawn Rates Too High & Missing Dev Follower Spawner Tab (v8.17.0)**
+  - **What was reported / Fixed**: Special companions (legendary cats & Angry Luggage) spawned too frequently for rare finds, and testing all special companions required a dedicated Dev mode panel.
+  - **Root Cause & Fix**:
+    1. In `/src/world/town/townNpcs.ts`, lowered special cat town spawn probability from `65%` to `12%` in starter `(0, 0)` and `22%` in outer towns.
+    2. In `/src/hooks/ai/aiTurnEnvironment.ts`, raised minimum turns and lowered frequency for `Angry Luggage` events (`turnsPlayed >= 80 && turnsPlayed % 60 === 0` at `14%`).
+    3. Created `/src/components/god/GodFollowerSpawnerTab.tsx` wired into `GodPanelOverlay` (`'followers'` tab) allowing developers to summon all 4 Special Cats (+ Cat Lover), Arto, The Luggage, Angry Luggage boss, mercenaries, replenish care kits, heal party, and sync actors.
 
 - **[RESOLVED] Rare Companion Arto Session Uniqueness & Recruitment Cost Parity (v8.16.0)**
   - **What was reported / Fixed**: Arto needed to spawn randomly and exceptionally rarely only once per session, costing 350 Gold, and featuring developer memorial tribute text (*"In memory of my father"*).

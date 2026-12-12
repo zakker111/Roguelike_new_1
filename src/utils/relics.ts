@@ -4,6 +4,7 @@
  */
 
 import relicsJson from '../data/relics.json';
+import { nextRunInt } from '../engine/rules/DeterministicRng';
 
 export interface SanctumRelic {
   id: string;
@@ -22,10 +23,17 @@ export const SANCTUM_RELICS: SanctumRelic[] = relicsJson as SanctumRelic[];
 export function getRandomRelicDraft(count: number = 3, existingRelicIds: string[] = []): SanctumRelic[] {
   // Exclude already owned relics to make draft unique
   const available = SANCTUM_RELICS.filter(relic => !existingRelicIds.includes(relic.id));
-  
+
   // If we don't have enough available, fallback to any available
-  const listToDraw = available.length >= count ? available : SANCTUM_RELICS;
-  
-  const shuffled = [...listToDraw].sort(() => 0.5 - Math.random());
-  return shuffled.slice(0, count);
+  const listToDraw = [...(available.length >= count ? available : SANCTUM_RELICS)];
+
+  // Unbiased Fisher-Yates shuffle seeded via DeterministicRng
+  for (let i = listToDraw.length - 1; i > 0; i--) {
+    const j = nextRunInt(0, i);
+    const tmp = listToDraw[i];
+    listToDraw[i] = listToDraw[j];
+    listToDraw[j] = tmp;
+  }
+
+  return listToDraw.slice(0, count);
 }

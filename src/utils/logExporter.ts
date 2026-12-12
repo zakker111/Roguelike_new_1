@@ -5,6 +5,7 @@
 
 import { GameState, GameLogMessage } from '../types';
 import { getCurrentWorldSeed } from './overworld';
+import { getRunRngState } from '../engine/rules/DeterministicRng';
 
 export interface LogExporterOptions {
   gameState: GameState;
@@ -19,7 +20,9 @@ export function exportAndDownloadGameLogs({
   sessionSnapshots,
   appletId = "e743f047-96de-4fc7-8cf6-cc907f6ee5bd"
 }: LogExporterOptions): void {
-  const seed = getCurrentWorldSeed();
+  const seed = gameState.worldSeed ?? getCurrentWorldSeed();
+  const rngState = gameState.rngState ?? getRunRngState();
+  const playerTurnEnergy = gameState.playerTurnEnergy ?? 100;
   const stats = gameState.playerStats;
   const finalWeapon = gameState.currentWeapon?.name || 'Recruit Hatchet';
   const timestampStr = new Date().toLocaleString();
@@ -28,7 +31,7 @@ export function exportAndDownloadGameLogs({
   content += `                SUNDER SANCTUM PLAYTHROUGH ADVENTURE LOGS\n`;
   content += `======================================================================\n`;
   content += `Time of Demise/Victory: ${timestampStr}\n`;
-  content += `World Seed:       ${seed}\n`;
+  content += `World Seed:       ${seed} (RNG State: ${rngState})\n`;
   content += `Floors Cleared:   ${stats.depth}\n`;
   content += `Turns Kept:       ${stats.turnsPlayed}\n`;
   content += `Gold Plundered:   ${stats.gold} Gold coins\n`;
@@ -59,6 +62,8 @@ export function exportAndDownloadGameLogs({
       gameName: "Sunder Sanctum",
       exportedAt: timestampStr,
       seed,
+      rngState,
+      playerTurnEnergy,
       finalStats: {
         depth: stats.depth,
         turnsPlayed: stats.turnsPlayed,

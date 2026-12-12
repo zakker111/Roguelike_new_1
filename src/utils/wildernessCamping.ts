@@ -7,6 +7,7 @@ import { GameState, TileType, Enemy, EnemyState, Follower } from '../types';
 import { getOrganicBiome, hasTownAtChunk } from './overworld';
 import { calculateWorldThreatTier } from './worldThreat';
 import { LEVEL_WIDTH, LEVEL_HEIGHT } from './gameUtils';
+import { nextRunInt, nextRunRandom } from '../engine/rules/DeterministicRng';
 
 export type CampsiteShelterType = 'inn_bed' | 'field_tent' | 'bedroll' | 'campfire' | 'open_wilderness';
 
@@ -171,7 +172,7 @@ export function rollWildernessAmbush(
   }
 
   // Roll chance
-  const roll = Math.random();
+  const roll = nextRunRandom();
   const isAmbushed = roll < analysis.effectiveAmbushChance;
 
   if (!isAmbushed) {
@@ -185,7 +186,7 @@ export function rollWildernessAmbush(
   }
 
   // Ambush triggered! Pick an interruption hour midway through rest
-  const interruptedHour = Math.max(1, Math.floor(Math.random() * plannedHours) + 1);
+  const interruptedHour = nextRunInt(1, Math.max(1, Math.floor(plannedHours)));
 
   // Spawn hostile ambush predators based on biome and threat tier
   const enemies: Enemy[] = generateAmbushEnemies(gameState, analysis);
@@ -254,7 +255,7 @@ function generateAmbushEnemies(gameState: GameState, analysis: CampsiteAnalysis)
     ];
   }
 
-  const count = Math.min(3, Math.max(1, Math.floor(Math.random() * 2) + Math.floor(tier / 2) + 1));
+  const count = Math.min(3, Math.max(1, nextRunInt(0, 1) + Math.floor(tier / 2) + 1));
   const enemies: Enemy[] = [];
 
   const spawnOffsets = [

@@ -87,4 +87,5 @@ export type GodActiveTab =
   | 'audio_soundboard'
   | 'caravans'
   | 'factions'
-  | 'elemental';
+  | 'elemental'
+  | 'followers';

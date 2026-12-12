@@ -6,6 +6,7 @@
 import { Enemy, CombatArchetype, EnemyType, PlayerStats, EnemyAffix } from '../types';
 import { calculateWorldThreatTier, getThreatTierInfo, getAffixMeta } from './worldThreat';
 import { factionMatrix } from '../factions/FactionMatrix';
+import { nextRunRandom } from '../engine/rules/DeterministicRng';
 
 export interface GoldenTriangleProfile {
   resilience: number;  // 0.0 to 1.0+ (Defensive HP/armor density)
@@ -138,8 +139,10 @@ export function applyCombatArchetypeAndChaosScaling(
   enemy: Enemy,
   chaosScore: number = 0,
   playerStats?: Partial<PlayerStats>,
-  depth: number = 0
+  depth: number = 0,
+  rng?: { nextFloat: () => number }
 ): Enemy {
+  const rnd = () => (rng ? rng.nextFloat() : nextRunRandom());
   const isBoss = enemy.isBoss || enemy.archetype === 'boss_apex';
   const profile = getGoldenTriangleProfile(enemy.type, isBoss);
 
@@ -148,11 +151,11 @@ export function applyCombatArchetypeAndChaosScaling(
   const atkMultiplier = 0.65 + profile.damage * 1.25;
   const defBonus = Math.floor(profile.resilience * 4);
 
-  let speedVal = enemy.speed || 1.0;
+  let speedVal = typeof enemy.speed === 'number' && Number.isFinite(enemy.speed) && enemy.speed > 0 ? enemy.speed : 1.0;
   if (profile.archetype === 'juggernaut') {
-    speedVal = Math.max(1.1, speedVal * 1.2);
+    speedVal = Number(Math.max(0.55, Math.min(0.85, speedVal <= 1.0 ? speedVal * 0.9 : 0.78)).toFixed(2));
   } else if (profile.archetype === 'glass_cannon' || profile.archetype === 'skirmisher') {
-    speedVal = Math.min(0.85, speedVal * 0.8);
+    speedVal = Number(Math.max(1.05, Math.min(1.5, speedVal >= 1.0 ? speedVal * 1.12 : 1.15)).toFixed(2));
   }
 
   // --- 2. DYNAMIC CHAOS MATRIX & WORLD THREAT PROGRESSION SCALING ---
@@ -185,7 +188,7 @@ export function applyCombatArchetypeAndChaosScaling(
   // --- 3. GM CHEAT / ANOMALY OVERRIDE ---
   let isAnomaly = enemy.isAnomaly || profile.isAnomaly || false;
   
-  if (!isAnomaly && !isBoss && difficultyTier !== 'easy' && (chaosScore >= 50 || calculatedTier >= 3) && Math.random() < 0.15) {
+  if (!isAnomaly && !isBoss && difficultyTier !== 'easy' && (chaosScore >= 50 || calculatedTier >= 3) && rnd() < 0.15) {
     isAnomaly = true;
   }
 
@@ -232,12 +235,12 @@ export function applyCombatArchetypeAndChaosScaling(
     : Math.min(0.85, threatInfo.affixChance + (enemy.isElite ? 0.35 : 0) + (isBoss ? 0.50 : 0));
 
   if (!isEarlyGame || isBoss) {
-    if (assignedAffixes.length < maxAffixes && (enemy.isElite || isBoss || Math.random() < rollAffixChance)) {
+    if (assignedAffixes.length < maxAffixes && (enemy.isElite || isBoss || rnd() < rollAffixChance)) {
       const pool: EnemyAffix[] = ['vampiric', 'shieldbreaker', 'venomous', 'thorns', 'arcane_pulse', 'berserker', 'phasing'];
       // Filter out already assigned
       const available = pool.filter(a => !assignedAffixes.includes(a));
       if (available.length > 0) {
-        const rolled = available[Math.floor(Math.random() * available.length)];
+        const rolled = available[Math.floor(rnd() * available.length)];
         assignedAffixes.push(rolled);
       }
     }
@@ -307,7 +310,7 @@ export function checkBossPhaseEnrage(
       ...enemy,
       isEnraged: true,
       atk: Math.floor(enemy.atk * 1.30),
-      speed: Math.max(0.55, enemy.speed - 0.20),
+      speed: Math.min(2.0, Number(((enemy.speed || 1.0) + 0.25).toFixed(2))),
       color: '#ef4444' // Crimson glowing aura
     };
 
@@ -365,7 +368,7 @@ export function createGMTriangleCheaterEnemy(
     hp: Math.floor(baseEnemy.maxHp * 1.5),
     maxHp: Math.floor(baseEnemy.maxHp * 1.5),
     atk: Math.floor(baseEnemy.atk * 1.4),
-    speed: Math.max(0.5, baseEnemy.speed * 0.7),
+    speed: Math.min(2.0, Number(((baseEnemy.speed || 1.0) * 1.35).toFixed(2))),
     color: '#c084fc', // Purple glowing anomaly aura
     archetypeTrait: `⚡ [GM TRIANGLE CHEATER]: Mutated by GM Storyteller. Defies Golden Triangle balance!`,
   };

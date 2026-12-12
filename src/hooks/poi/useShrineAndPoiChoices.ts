@@ -4,10 +4,12 @@
  */
 
 import { useCallback } from 'react';
-import { GameState } from '../../types';
+import { GameState, SoundCallback, LogCallback } from '../../types';
 import { formatGameTime } from '../../utils/overworld';
-import { getRandomRelicDraft } from '../../utils/relics';
+import { getRandomRelicDraft, SanctumRelic } from '../../utils/relics';
 import { applyStatusToList } from '../../effects/statusEngine';
+import { applyPlayerXpAndLevelUps } from '../../utils/levelUp';
+import { getRunRngState, nextRunInt, setRunRngState } from '../../engine/rules/DeterministicRng';
 import { PoiType } from '../../components/PoiInteractionOverlay';
 import { PoiChoiceEffects } from './types';
 
@@ -15,9 +17,9 @@ export interface UseShrineAndPoiChoicesParams {
   gameState: GameState;
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
   setActivePoi: (poi: PoiType | null) => void;
-  addLogMessage: (text: string, type?: string) => void;
-  playSound: (soundName: string) => void;
-  setActiveRelicDraft: (draft: any) => void;
+  addLogMessage: LogCallback;
+  playSound: SoundCallback;
+  setActiveRelicDraft: (draft: SanctumRelic[] | null) => void;
   gameConfig: {
     levelUpBonuses: {
       xpThresholdMultiplier: number;
@@ -37,7 +39,6 @@ export function useShrineAndPoiChoices({
   addLogMessage,
   playSound,
   setActiveRelicDraft,
-  gameConfig,
 }: UseShrineAndPoiChoicesParams) {
   const handlePoiChoiceSelected = useCallback((
     poiId: string,
@@ -50,7 +51,7 @@ export function useShrineAndPoiChoices({
     addLogMessage(effects.logText, 'loot');
 
     // Spawn event effect if specified
-    if (effects.spawnEffectText) {
+    if (effects.spawnEffectText && typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
       const ev = new CustomEvent('spawn-game-effect', {
         detail: {
           x: gameState.playerX,
@@ -62,11 +63,17 @@ export function useShrineAndPoiChoices({
       window.dispatchEvent(ev);
     }
 
+    let sideEffectsScheduled = false;
+
     setGameState((prev) => {
+      if (prev.rngState !== undefined) {
+        setRunRngState(prev.rngState);
+      }
+
       // 1. Update POI isInteracted state in the current chunk
       const chunkKey = `${prev.currentChunkX},${prev.currentChunkY}`;
       const activeChunk = prev.overworldChunks[chunkKey];
-      let nextChunks = { ...prev.overworldChunks };
+      const nextChunks = { ...prev.overworldChunks };
       if (activeChunk && activeChunk.pois) {
         const updatedPois = activeChunk.pois.map((poi) => {
           if (poi.id === poiId) {
@@ -87,62 +94,61 @@ export function useShrineAndPoiChoices({
         ? [...currentChapters, matchedPoi.chapterId]
         : currentChapters;
 
-      // 3. Update player stats (HP, MP, MaxHP, MaxMP, XP, Gold, DEF, Unspent Points, Level-up)
-      const bonuses = gameConfig.levelUpBonuses;
-      let maxHp = prev.playerStats.maxHp + (effects.maxHpChange || 0);
-      let maxMp = prev.playerStats.maxMp + (effects.maxMpChange || 0);
-      let hp = Math.min(maxHp, Math.max(1, prev.playerStats.hp + (effects.hpChange || 0)));
-      let mp = Math.min(maxMp, Math.max(0, prev.playerStats.mp + (effects.mpChange || 0)));
-      let xp = prev.playerStats.xp + (effects.xpChange || 0);
-      let gold = Math.max(0, prev.playerStats.gold + (effects.goldChange || 0));
-      let def = prev.playerStats.def + (effects.defChange || 0);
-      let unspent = (prev.playerStats.unspentPoints || 0) + (effects.unspentPointsChange || 0);
-      let level = prev.playerStats.level;
-      let nextThreshold = prev.playerStats.nextLevelXp;
-      let atk = prev.playerStats.atk;
+      // 3. Update player stats cleanly using canonical level-up engine
+      const maxHp = Math.max(1, prev.playerStats.maxHp + (effects.maxHpChange || 0));
+      const maxMp = Math.max(0, prev.playerStats.maxMp + (effects.maxMpChange || 0));
+      const hp = Math.min(maxHp, Math.max(1, prev.playerStats.hp + (effects.hpChange || 0)));
+      const mp = Math.min(maxMp, Math.max(0, prev.playerStats.mp + (effects.mpChange || 0)));
+      const gold = Math.max(0, prev.playerStats.gold + (effects.goldChange || 0));
+      const def = prev.playerStats.def + (effects.defChange || 0);
+      const unspentPoints = (prev.playerStats.unspentPoints || 0) + (effects.unspentPointsChange || 0);
 
-      while (xp >= nextThreshold) {
-        level += 1;
-        xp -= nextThreshold;
-        nextThreshold = Math.floor(nextThreshold * bonuses.xpThresholdMultiplier);
-        maxHp += bonuses.maxHp;
-        hp = maxHp;
-        maxMp += bonuses.maxMp;
-        mp = maxMp;
-        atk += bonuses.atk;
-        def += bonuses.def;
-        unspent += bonuses.attributePoints;
-        addLogMessage(
-          `🌟 LEVEL UP! You reached Level ${level}! Got +${bonuses.attributePoints} Attribute Points to spend! (+${bonuses.maxHp} Max HP, +${bonuses.maxMp} Max MP, +${bonuses.def} DEF, +${bonuses.atk} ATK)`,
-          'craft'
-        );
+      const { nextStats, levelsGained, levelUpLogs } = applyPlayerXpAndLevelUps(
+        {
+          ...prev.playerStats,
+          hp,
+          maxHp,
+          mp,
+          maxMp,
+          gold,
+          def,
+          unspentPoints,
+        },
+        effects.xpChange || 0
+      );
 
-        setTimeout(() => {
-          playSound('levelUp');
-        }, 120);
-
-        setTimeout(() => {
-          setGameState((current) => {
-            const currentRelics = current.playerStats.relics || [];
-            const draft = getRandomRelicDraft(3, currentRelics);
-            setActiveRelicDraft(draft);
-            return current;
-          });
-        }, 300);
-      }
-
-      // 4. Update Town Reputation
+      // 4. Update Town Reputation & Logs
       const currentRep = prev.townReputation !== undefined ? prev.townReputation : 100;
       const nextRep = Math.min(100, Math.max(0, currentRep + (effects.reputationChange || 0)));
       let nextGuardsHostile = prev.areGuardsHostile;
+      const timeStr = formatGameTime(prev.gameTime).timeStr;
       const nextLogs = [...prev.logs];
+
+      if (levelsGained > 0) {
+        levelUpLogs.forEach((msg) => {
+          nextLogs.push({
+            id: `lvl_poi_${Date.now()}_${nextRunInt(1000, 9999)}`,
+            text: msg,
+            type: 'craft',
+            timestamp: timeStr,
+          });
+        });
+        const currentRelics = prev.playerStats.relics || [];
+        const draft = getRandomRelicDraft(3, currentRelics);
+        if (!sideEffectsScheduled) {
+          sideEffectsScheduled = true;
+          setTimeout(() => playSound('levelUp'), 120);
+          setTimeout(() => setActiveRelicDraft(draft), 300);
+        }
+      }
+
       if (nextGuardsHostile && nextRep >= 50) {
         nextGuardsHostile = false;
         nextLogs.push({
           id: `pardon_${Date.now()}`,
           text: `⚖️ [TOWN NOTICE]: Your crimes have been pardoned over reputation restoration! Town guards are no longer hostile.`,
           type: 'info' as const,
-          timestamp: formatGameTime(prev.gameTime).timeStr,
+          timestamp: timeStr,
         });
       }
 
@@ -162,7 +168,7 @@ export function useShrineAndPoiChoices({
         });
       }
 
-      let activeEffectsList = prev.playerStats.activeEffects ? [...prev.playerStats.activeEffects] : [];
+      let activeEffectsList = nextStats.activeEffects ? [...nextStats.activeEffects] : [];
       if (effects.applyBlessed) {
         activeEffectsList = applyStatusToList(activeEffectsList, 'blessed', {
           duration: 30,
@@ -185,19 +191,9 @@ export function useShrineAndPoiChoices({
         inventoryMaterials: nextMats,
         inventoryCatalysts: nextCats,
         logs: nextLogs,
+        rngState: getRunRngState(),
         playerStats: {
-          ...prev.playerStats,
-          level,
-          xp,
-          nextLevelXp: nextThreshold,
-          hp,
-          maxHp,
-          mp,
-          maxMp,
-          gold,
-          atk,
-          def,
-          unspentPoints: unspent,
+          ...nextStats,
           activeEffects: activeEffectsList,
         },
       };
@@ -207,7 +203,6 @@ export function useShrineAndPoiChoices({
     gameState.playerY,
     setActivePoi,
     addLogMessage,
-    gameConfig,
     playSound,
     setActiveRelicDraft,
     setGameState,

@@ -6,6 +6,7 @@
 import { Enemy, EnemyType, GameState } from '../../../types';
 import { LEVEL_WIDTH, LEVEL_HEIGHT } from '../../../utils/gameUtils';
 import { getNextStepTowards, hasLineOfSight, isTileWalkableForEntity } from '../../../utils/ai';
+import { runChance } from '../../../engine/rules/DeterministicRng';
 
 /**
  * Checks if the entity is a ranged kiting/skirmishing unit.
@@ -109,7 +110,7 @@ export function executeKitingMovement(params: KitingMovementParams): boolean {
     if (bestKiteStep) {
       e.x = bestKiteStep.x;
       e.y = bestKiteStep.y;
-      if (Math.random() < 0.2 && prev.visible[e.y]?.[e.x]) {
+      if (runChance(0.2) && prev.visible[e.y]?.[e.x]) {
         staticLogs.push(`🏹 [TACTICAL KITE]: ${e.name} steps backward to maintain firing distance!`);
       }
       return true;

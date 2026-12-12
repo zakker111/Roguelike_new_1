@@ -1,10 +1,10 @@
 import { Dispatch, SetStateAction, useCallback } from 'react';
-import { GameState, EquipmentItem } from '../types';
+import { GameState, EquipmentItem, SoundCallback, LogCallback } from '../types';
 
 export interface UseTradeEconomyParams {
   setGameState: Dispatch<SetStateAction<GameState>>;
-  addLog: (msg: string) => void;
-  playSound: (soundId: string) => void;
+  addLog: LogCallback;
+  playSound: SoundCallback;
 }
 
 export function useTradeEconomy({ setGameState, addLog, playSound }: UseTradeEconomyParams) {

@@ -2,13 +2,15 @@ import React, { useState, useCallback } from 'react';
 import { GameState, EquipmentItem, TileType } from '../../types';
 import safehousePreset from '../../data/safehouse.json';
 import { hasTownAtChunk } from '../../utils/overworld';
-import { 
-  GuildUpgrade, 
-  GuildDecor, 
-  COMPANION_QUEST_BOARD, 
-  FactionGear 
-} from '../../utils/tradeEconomy';
+import { findNearestSafeNpcTile } from '../../utils/overworld/overworldCore';
+import { spawnFollowersOnLevelLoadByReset } from '../../utils/dungeon';
+import { isLuggageFollower } from '../../utils/luggageCompanion';
+import { healFollowersOnRest } from '../../utils/followerCare';
+import { chunkBackgroundCache } from '../../canvas/chunkBackgroundCache';
+import { invalidateChunkCanvasCache } from '../worldmap/chunkTileRasterizer';
+import { GuildUpgrade, GuildDecor } from '../../utils/tradeEconomy';
 import { GuildSubTab, SafehouseStashState } from './types';
+import { useGuildWarAndExpeditions } from './useGuildWarAndExpeditions';
 
 export function useGuildOperations(
   gameState: GameState,
@@ -17,12 +19,12 @@ export function useGuildOperations(
   playSound: (soundName: string) => void
 ) {
   const [activeSubTab, setActiveSubTab] = useState<GuildSubTab>('hq');
-  const [selectedFollowerId, setSelectedFollowerId] = useState<string>('');
-  const [selectedQuestId, setSelectedQuestId] = useState<string>('');
+  const warAndExpeditions = useGuildWarAndExpeditions(gameState, setGameState, addLogMessage, playSound);
 
   const chunkKey = `${gameState.currentChunkX},${gameState.currentChunkY}`;
-  const isTownCenter = gameState.currentChunkX === 0 && gameState.currentChunkY === 0;
-  const isTown = hasTownAtChunk(gameState.currentChunkX, gameState.currentChunkY);
+  const isOverworldGround = Boolean(gameState.isOverworld) && (gameState.overworldZ ?? 0) === 0;
+  const isTownCenter = isOverworldGround && gameState.currentChunkX === 0 && gameState.currentChunkY === 0;
+  const isTown = isOverworldGround && hasTownAtChunk(gameState.currentChunkX, gameState.currentChunkY);
 
   const guildOwned = !!gameState.guildOwned;
   const safehousePurchased = !!gameState.safehouses?.[chunkKey]?.purchased;
@@ -46,9 +48,14 @@ export function useGuildOperations(
 
   // 1. Purchase Guild Headquarters
   const handlePurchaseHQ = useCallback(() => {
+    if (gameState.guildOwned) {
+      playSound('bump');
+      addLogMessage('ℹ️ You already own the Sunder Guild Headquarters!', 'system');
+      return;
+    }
     if (!isTownCenter) {
       playSound('bump');
-      addLogMessage('❌ The Guild Headquarters can only be founded inside the Oakhaven Town Center (Chunk 0,0).', 'system');
+      addLogMessage('❌ The Guild Headquarters can only be founded on the ground floor inside Oakhaven Town Center (Overworld Chunk 0,0).', 'system');
       return;
     }
     if (gameState.playerStats.gold < 500) {
@@ -79,10 +86,25 @@ export function useGuildOperations(
       }
     }));
     addLogMessage('🏰 CONGRATULATIONS! You have established the Sunder Guild Headquarters! Access research, safehouses, and autonomous expeditions.', 'craft');
-  }, [isTownCenter, gameState.playerStats.gold, playSound, addLogMessage, setGameState]);
+  }, [gameState.guildOwned, isTownCenter, gameState.playerStats.gold, playSound, addLogMessage, setGameState]);
 
   // 2. Buy Safehouse in current Chunk
   const handlePurchaseSafehouse = useCallback(() => {
+    if (!gameState.isOverworld) {
+      playSound('bump');
+      addLogMessage('❌ Safehouses can only be purchased in the Overworld — you cannot build a guild branch inside a dungeon!', 'system');
+      return;
+    }
+    if ((gameState.overworldZ ?? 0) !== 0) {
+      playSound('bump');
+      addLogMessage('❌ Climb down to the ground floor before purchasing or constructing a safehouse.', 'system');
+      return;
+    }
+    if (gameState.safehouses?.[chunkKey]?.purchased) {
+      playSound('bump');
+      addLogMessage('ℹ️ You already own a Guild Safehouse in this region!', 'system');
+      return;
+    }
     if (gameState.playerStats.gold < 300) {
       playSound('bump');
       addLogMessage('❌ You need 300 Gold to purchase this property deed.', 'system');
@@ -90,18 +112,22 @@ export function useGuildOperations(
     }
 
     const isTownChunk = hasTownAtChunk(gameState.currentChunkX, gameState.currentChunkY);
-    const guardFollower = isTownChunk 
-      ? null 
-      : (gameState.followers[0] || null);
+    const guardFollower = isTownChunk
+      ? null
+      : (gameState.followers.find(f => f && f.hp > 0 && !isLuggageFollower(f)) || null);
 
     if (!isTownChunk && !guardFollower) {
       playSound('bump');
-      addLogMessage('❌ Wilderness safehouse construction requires an active companion follower in your party to guard the site. Recruit one at any Port Town Tavern Master board!', 'system');
+      addLogMessage('❌ Wilderness safehouse construction requires a living mercenary or companion (other than The Luggage) in your party to guard the site.', 'system');
       return;
     }
 
     playSound('loot');
     setGameState(prev => {
+      if (!prev.isOverworld || (prev.overworldZ ?? 0) !== 0 || prev.safehouses?.[chunkKey]?.purchased) {
+        return prev;
+      }
+
       const nextSafehouses = { ...(prev.safehouses || {}) };
       nextSafehouses[chunkKey] = {
         purchased: true,
@@ -122,10 +148,23 @@ export function useGuildOperations(
       let nextEnemies = [...prev.enemies];
 
       if (isTownChunk) {
-        const agentX = 42;
-        const agentY = 7;
+        // Dynamically locate the reserved Empty Guild House interior via its Sign (1 tile SE of its Door)
+        let preferredX = 42;
+        let preferredY = 7;
+        for (let y = 1; y < nextMap.length; y++) {
+          for (let x = 1; x < (nextMap[y]?.length || 0); x++) {
+            if (nextMap[y][x] === TileType.Sign && nextMap[y - 1]?.[x - 1] === TileType.Door) {
+              preferredX = x - 1;
+              preferredY = Math.max(1, y - 3);
+              break;
+            }
+          }
+        }
+        const safeAgentPos = findNearestSafeNpcTile(preferredX, preferredY, nextMap);
+        const agentX = safeAgentPos.x;
+        const agentY = safeAgentPos.y;
         const guildAgentId = `npc_guild_agent_${chunkKey}`;
-        
+
         nextNpcs = nextNpcs.filter(n => n.id !== guildAgentId);
         nextNpcs.push({
           id: guildAgentId,
@@ -146,10 +185,6 @@ export function useGuildOperations(
           ],
           scheduleState: 'work'
         });
-
-        if (nextMap[agentY] && nextMap[agentY][agentX]) {
-          nextMap[agentY][agentX] = TileType.Floor;
-        }
       } else if (guardFollower) {
         const width = safehousePreset.width;
         const height = safehousePreset.height;
@@ -169,13 +204,18 @@ export function useGuildOperations(
             const mappedTileName = safehousePreset.legend[char as keyof typeof safehousePreset.legend];
             const tx = targetX + x;
             const ty = targetY + y;
-            if (mappedTileName && (TileType as any)[mappedTileName]) {
-              nextMap[ty][tx] = (TileType as any)[mappedTileName];
-            } else {
-              nextMap[ty][tx] = TileType.Floor;
-            }
-            if (nextDiscovered[ty]) {
-              nextDiscovered[ty][tx] = true;
+            if (tx >= 0 && tx < prev.levelWidth && ty >= 0 && ty < prev.levelHeight) {
+              const currentTile = nextMap[ty][tx];
+              if (currentTile !== TileType.Water && currentTile !== TileType.Wall && currentTile !== TileType.Tree) {
+                if (mappedTileName && (TileType as any)[mappedTileName]) {
+                  nextMap[ty][tx] = (TileType as any)[mappedTileName];
+                } else {
+                  nextMap[ty][tx] = TileType.Floor;
+                }
+                if (nextDiscovered[ty]) {
+                  nextDiscovered[ty][tx] = true;
+                }
+              }
             }
           }
         }
@@ -188,10 +228,8 @@ export function useGuildOperations(
           nextMap[guardY][guardX] = TileType.Floor;
         }
 
-        if (guardFollower) {
-          nextFollowers = nextFollowers.filter(f => f.id !== guardFollower.id);
-          nextEnemies = nextEnemies.filter(e => e.followerId !== guardFollower.id);
-        }
+        nextFollowers = nextFollowers.filter(f => f.id !== guardFollower.id);
+        nextEnemies = nextEnemies.filter(e => !(e.isFollower && (e.followerId === guardFollower.id || e.id?.includes(guardFollower.id))));
 
         nextNpcs = nextNpcs.filter(n => n.id !== guardNpcId);
         nextNpcs.push({
@@ -259,14 +297,17 @@ export function useGuildOperations(
       };
     });
 
+    chunkBackgroundCache.invalidate();
+    invalidateChunkCanvasCache(gameState.currentChunkX, gameState.currentChunkY);
+
     if (isTownChunk) {
-      addLogMessage(`🏰 Purchased the Town Guild House in Oakhaven Center [${chunkKey}]! Regional ledger storage is now unlocked.`, 'craft');
+      addLogMessage(`🏰 Purchased the Town Guild House in [${chunkKey}]! Regional ledger storage is now unlocked.`, 'craft');
     } else {
-      const assignedName = guardFollower ? (guardFollower as any).name : 'companion follower';
+      const assignedName = guardFollower ? guardFollower.name : 'companion follower';
       addLogMessage(`🏕️ Assigned your companion ${assignedName} to defend the Wilderness Safehouse in [${chunkKey}]! Access deep storage chest functions.`, 'craft');
     }
     addLogMessage(`🎁 [RECONNAISSANCE REWARD]: The Sunder Guild delivers a rare Scroll of Recall 📜 directly into your backpack to easily teleport back to any safe area!`, 'loot');
-  }, [gameState.playerStats.gold, gameState.currentChunkX, gameState.currentChunkY, gameState.followers, chunkKey, playSound, addLogMessage, setGameState]);
+  }, [gameState.isOverworld, gameState.overworldZ, gameState.safehouses, gameState.playerStats.gold, gameState.currentChunkX, gameState.currentChunkY, gameState.followers, chunkKey, playSound, addLogMessage, setGameState]);
 
   // 3. Safehouse Resting
   const handleSafehouseRest = useCallback(() => {
@@ -279,18 +320,23 @@ export function useGuildOperations(
         hp: Math.min(stats.maxHp, stats.hp + Math.round(stats.maxHp * 0.30)),
         mp: Math.min(stats.maxMp, stats.mp + Math.round(stats.maxMp * 0.30))
       };
+      const healedFol = healFollowersOnRest(prev.followers, prev.enemies, 0.30);
 
-      const ev = new CustomEvent('spawn-game-effect', {
-        detail: { x: prev.playerX, y: prev.playerY, text: `Fully Purged! 💤`, type: 'heal' as const },
-      });
-      window.dispatchEvent(ev);
+      if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+        const ev = new CustomEvent('spawn-game-effect', {
+          detail: { x: prev.playerX, y: prev.playerY, text: `Fully Purged! 💤`, type: 'heal' as const },
+        });
+        window.dispatchEvent(ev);
+      }
 
       return {
         ...prev,
-        playerStats: nextStats
+        playerStats: nextStats,
+        followers: healedFol.followers,
+        enemies: healedFol.enemies
       };
     });
-    addLogMessage(`⛺ You rest in your cozy wilderness safehouse. All combat exhaustion is fully purged, and you feel refreshed! (+30% HP and MP)`, 'loot');
+    addLogMessage(`⛺ You rest in your cozy wilderness safehouse. All combat exhaustion is fully purged, and your party recovers health! (+30% HP and MP)`, 'loot');
   }, [playSound, addLogMessage, setGameState]);
 
   // 4. Buy Guild Research Upgrade
@@ -386,7 +432,7 @@ export function useGuildOperations(
           addLogMessage(`📥 Deposited 1x ${matId.replace('mat_', '').toUpperCase()} into Guild HQ vault.`, 'system');
           return { ...prev, inventoryMaterials: nextMats, guildStash: currentStash };
         } else {
-          nextSafehouses[chunkKey] = { purchased: true, stash: currentStash };
+          nextSafehouses[chunkKey] = { ...(nextSafehouses[chunkKey] || { purchased: true }), purchased: true, stash: currentStash };
           addLogMessage(`📥 Deposited 1x ${matId.replace('mat_', '').toUpperCase()} into safehouse stash.`, 'system');
           return { ...prev, inventoryMaterials: nextMats, safehouses: nextSafehouses };
         }
@@ -403,7 +449,7 @@ export function useGuildOperations(
           addLogMessage(`📤 Retracted 1x ${matId.replace('mat_', '').toUpperCase()} from Guild HQ vault.`, 'system');
           return { ...prev, inventoryMaterials: nextMats, guildStash: currentStash };
         } else {
-          nextSafehouses[chunkKey] = { purchased: true, stash: currentStash };
+          nextSafehouses[chunkKey] = { ...(nextSafehouses[chunkKey] || { purchased: true }), purchased: true, stash: currentStash };
           addLogMessage(`📤 Retracted 1x ${matId.replace('mat_', '').toUpperCase()} from safehouse stash.`, 'system');
           return { ...prev, inventoryMaterials: nextMats, safehouses: nextSafehouses };
         }
@@ -433,7 +479,7 @@ export function useGuildOperations(
           addLogMessage(`📥 Deposited 1x ${catId.replace('cat_', '').toUpperCase()} Catalyst into Guild HQ vault.`, 'system');
           return { ...prev, inventoryCatalysts: nextCats, guildStash: currentStash };
         } else {
-          nextSafehouses[chunkKey] = { purchased: true, stash: currentStash };
+          nextSafehouses[chunkKey] = { ...(nextSafehouses[chunkKey] || { purchased: true }), purchased: true, stash: currentStash };
           addLogMessage(`📥 Deposited 1x ${catId.replace('cat_', '').toUpperCase()} Catalyst into safehouse stash.`, 'system');
           return { ...prev, inventoryCatalysts: nextCats, safehouses: nextSafehouses };
         }
@@ -450,7 +496,7 @@ export function useGuildOperations(
           addLogMessage(`📤 Retracted 1x ${catId.replace('cat_', '').toUpperCase()} Catalyst from Guild HQ vault.`, 'system');
           return { ...prev, inventoryCatalysts: nextCats, guildStash: currentStash };
         } else {
-          nextSafehouses[chunkKey] = { purchased: true, stash: currentStash };
+          nextSafehouses[chunkKey] = { ...(nextSafehouses[chunkKey] || { purchased: true }), purchased: true, stash: currentStash };
           addLogMessage(`📤 Retracted 1x ${catId.replace('cat_', '').toUpperCase()} Catalyst from safehouse stash.`, 'system');
           return { ...prev, inventoryCatalysts: nextCats, safehouses: nextSafehouses };
         }
@@ -477,7 +523,7 @@ export function useGuildOperations(
           addLogMessage(`📥 Deposited gear [${item.name}] into Guild HQ vault.`, 'system');
           return { ...prev, equipmentInventory: nextEquip, guildStash: currentStash };
         } else {
-          nextSafehouses[chunkKey] = { purchased: true, stash: currentStash };
+          nextSafehouses[chunkKey] = { ...(nextSafehouses[chunkKey] || { purchased: true }), purchased: true, stash: currentStash };
           addLogMessage(`📥 Deposited gear [${item.name}] into safehouse safechest.`, 'system');
           return { ...prev, equipmentInventory: nextEquip, safehouses: nextSafehouses };
         }
@@ -491,7 +537,7 @@ export function useGuildOperations(
           addLogMessage(`📤 Retracted gear [${item.name}] from Guild HQ vault.`, 'system');
           return { ...prev, equipmentInventory: nextEquip, guildStash: currentStash };
         } else {
-          nextSafehouses[chunkKey] = { purchased: true, stash: currentStash };
+          nextSafehouses[chunkKey] = { ...(nextSafehouses[chunkKey] || { purchased: true }), purchased: true, stash: currentStash };
           addLogMessage(`📤 Retracted gear [${item.name}] from safehouse chest.`, 'system');
           return { ...prev, equipmentInventory: nextEquip, safehouses: nextSafehouses };
         }
@@ -566,7 +612,7 @@ export function useGuildOperations(
           guildStash: currentStash
         };
       } else {
-        nextSafehouses[chunkKey] = { purchased: true, stash: currentStash };
+        nextSafehouses[chunkKey] = { ...(nextSafehouses[chunkKey] || { purchased: true }), purchased: true, stash: currentStash };
         addLogMessage(`📥 Bulk deposited ${itemsStashedCount} items into safehouse stash.`, 'system');
         return {
           ...prev,
@@ -580,333 +626,9 @@ export function useGuildOperations(
     playSound('loot');
   }, [isUsingGuildHQStash, chunkKey, addLogMessage, playSound, setGameState]);
 
-  // 10. Forge Faction Armaments
-  const handleForgeFactionGear = useCallback((gear: FactionGear) => {
-    const gearFaction = gear.id.includes('syndicate') ? 'syndicate' : (gear.id.includes('vanguard') ? 'vanguard' : 'bandits');
-    if (gameState.faction !== gearFaction) {
-      playSound('bump');
-      addLogMessage('❌ Blueprint Locked: You must join the corresponding faction to craft this heavy gear.', 'system');
-      return;
-    }
-
-    if (gameState.playerStats.gold < gear.costGold) {
-      playSound('bump');
-      addLogMessage(`❌ Insufficient gold! Forging requires ${gear.costGold} Gold.`, 'system');
-      return;
-    }
-
-    for (const [matId, qty] of Object.entries(gear.costMaterials)) {
-      const playerQty = gameState.inventoryMaterials[matId] || 0;
-      if (playerQty < qty) {
-        playSound('bump');
-        addLogMessage(`❌ Insufficient materials! Forging requires ${qty}x ${matId.replace('mat_', '').toUpperCase()}.`, 'system');
-        return;
-      }
-    }
-
-    playSound('craft');
-    setGameState(prev => {
-      const nextMats = { ...prev.inventoryMaterials };
-      for (const [matId, qty] of Object.entries(gear.costMaterials)) {
-        nextMats[matId] = Math.max(0, (nextMats[matId] || 0) - qty);
-      }
-
-      const item: EquipmentItem = {
-        id: `${gear.id}_${Date.now()}`,
-        name: gear.name,
-        type: (gear.type === 'shield' ? 'armor' : gear.type) as any,
-        subType: gear.subType as any,
-        damage: gear.damage || 0,
-        defense: gear.defense || 0,
-        critChance: gear.critChance || 0,
-        range: gear.range || 0,
-        color: gear.color,
-        description: gear.desc,
-        value: Math.round(gear.costGold * 0.8)
-      };
-
-      return {
-        ...prev,
-        inventoryMaterials: nextMats,
-        equipmentInventory: [...prev.equipmentInventory, item],
-        playerStats: {
-          ...prev.playerStats,
-          gold: prev.playerStats.gold - gear.costGold
-        }
-      };
-    });
-    addLogMessage(`🔨 Arcane Faction Gear Forged: [${gear.name}] added to your equipment backpack!`, 'craft');
-  }, [gameState.faction, gameState.playerStats.gold, gameState.inventoryMaterials, playSound, addLogMessage, setGameState]);
-
-  // 11. Claim Regional Taxes
-  const handleClaimTaxes = useCallback((territoryId: string) => {
-    const territory = gameState.factionTerritories?.[territoryId];
-    if (!territory) return;
-
-    if (territory.controller !== gameState.faction) {
-      playSound('bump');
-      addLogMessage(`❌ You can only claim taxes from territories controlled by your faction (${gameState.faction?.toUpperCase()}).`, 'system');
-      return;
-    }
-
-    const goldAmt = territory.taxGoldAccumulated || 0;
-    const matId = territory.taxMaterialIdAccumulated;
-    const matAmt = territory.taxMaterialCountAccumulated || 0;
-
-    if (goldAmt <= 0 && (matAmt <= 0 || !matId)) {
-      playSound('bump');
-      addLogMessage(`❌ There are no accumulated tax revenues to claim from ${territory.name} at this time.`, 'system');
-      return;
-    }
-
-    playSound('loot');
-    setGameState(prev => {
-      const nextTerritories = { ...(prev.factionTerritories || {}) };
-      if (nextTerritories[territoryId]) {
-        nextTerritories[territoryId] = {
-          ...nextTerritories[territoryId],
-          taxGoldAccumulated: 0,
-          taxMaterialCountAccumulated: 0
-        };
-      }
-
-      const nextMats = { ...prev.inventoryMaterials };
-      if (matId && matAmt > 0) {
-        nextMats[matId] = (nextMats[matId] || 0) + matAmt;
-      }
-
-      return {
-        ...prev,
-        factionTerritories: nextTerritories,
-        inventoryMaterials: nextMats,
-        playerStats: {
-          ...prev.playerStats,
-          gold: prev.playerStats.gold + goldAmt
-        }
-      };
-    });
-
-    const matLabel = matAmt > 0 ? `, and +${matAmt}x ${matId?.replace('mat_', '').toUpperCase()}` : '';
-    addLogMessage(`🪙 [TAX CLAIMED]: Collected 🪙 ${goldAmt} Gold Coins${matLabel} from the local coffers of ${territory.name}!`, 'loot');
-  }, [gameState.faction, gameState.factionTerritories, playSound, addLogMessage, setGameState]);
-
-  // 12. Contribute to Faction War Coffers
-  const handleContributeGold = useCallback((amount: number) => {
-    if (!gameState.faction) {
-      playSound('bump');
-      addLogMessage('❌ You must join a faction first before contributing to the war treasury.', 'system');
-      return;
-    }
-
-    if (gameState.playerStats.gold < amount) {
-      playSound('bump');
-      addLogMessage(`❌ You do not have ${amount} Gold Coins to contribute to the war effort.`, 'system');
-      return;
-    }
-
-    playSound('levelUp');
-    const repReward = amount === 100 ? 5 : 30;
-
-    setGameState(prev => {
-      const nextTreasury = { ...(prev.factionWarTreasury || { syndicateGold: 200, vanguardGold: 200, playerContributionSyndicate: 0, playerContributionVanguard: 0, activeTactics: [] }) };
-      const currentRep = prev.factionReputation || { syndicate: 0, vanguard: 0, bandits: 0 };
-      const nextRep = {
-        syndicate: currentRep.syndicate ?? 0,
-        vanguard: currentRep.vanguard ?? 0,
-        bandits: currentRep.bandits ?? 0
-      };
-
-      if (prev.faction === 'syndicate') {
-        nextTreasury.syndicateGold = (nextTreasury.syndicateGold || 0) + amount;
-        nextTreasury.playerContributionSyndicate = (nextTreasury.playerContributionSyndicate || 0) + amount;
-        nextRep.syndicate = nextRep.syndicate + repReward;
-      } else if (prev.faction === 'vanguard') {
-        nextTreasury.vanguardGold = (nextTreasury.vanguardGold || 0) + amount;
-        nextTreasury.playerContributionVanguard = (nextTreasury.playerContributionVanguard || 0) + amount;
-        nextRep.vanguard = nextRep.vanguard + repReward;
-      }
-
-      return {
-        ...prev,
-        factionWarTreasury: nextTreasury,
-        factionReputation: nextRep,
-        playerStats: {
-          ...prev.playerStats,
-          gold: prev.playerStats.gold - amount
-        }
-      };
-    });
-
-    addLogMessage(`⚔️ [CONTRIBUTION]: You contributed 🪙 ${amount} Gold to the ${gameState.faction.toUpperCase()} War Chest! Reputation increased by +${repReward}!`, 'craft');
-  }, [gameState.faction, gameState.playerStats.gold, playSound, addLogMessage, setGameState]);
-
-  // 13. Deploy Tactical Campaign Directives
-  const handleBuyTactic = useCallback((tacticName: string, costGold: number, territoryId: string) => {
-    if (!gameState.faction) return;
-
-    const treasury = gameState.factionWarTreasury || { syndicateGold: 200, vanguardGold: 200, playerContributionSyndicate: 0, playerContributionVanguard: 0, activeTactics: [] };
-    const factionGold = gameState.faction === 'syndicate' ? (treasury.syndicateGold || 0) : (treasury.vanguardGold || 0);
-
-    if (factionGold < costGold) {
-      playSound('bump');
-      addLogMessage(`❌ The Faction War Treasury does not have enough Gold reserves (${costGold} required). Contribute gold to fund this directive!`, 'system');
-      return;
-    }
-
-    playSound('loot');
-    setGameState(prev => {
-      const nextTreasury = { ...(prev.factionWarTreasury || { syndicateGold: 200, vanguardGold: 200, playerContributionSyndicate: 0, playerContributionVanguard: 0, activeTactics: [] }) };
-      const nextTerritories = { ...(prev.factionTerritories || {}) };
-
-      if (prev.faction === 'syndicate') {
-        nextTreasury.syndicateGold = Math.max(0, (nextTreasury.syndicateGold || 0) - costGold);
-      } else {
-        nextTreasury.vanguardGold = Math.max(0, (nextTreasury.vanguardGold || 0) - costGold);
-      }
-
-      nextTreasury.activeTactics = [...(nextTreasury.activeTactics || []), `${tacticName} (${prev.faction.toUpperCase()})`].slice(-4);
-
-      if (nextTerritories[territoryId]) {
-        const terr = nextTerritories[territoryId];
-        let newControl = terr.controlPercent;
-        if (terr.controller === prev.faction) {
-          newControl = Math.min(100, terr.controlPercent + 20);
-        } else {
-          newControl = terr.controlPercent - 20;
-          if (newControl < 0) {
-            newControl = Math.abs(newControl);
-          }
-          const otherController = (prev.faction === 'bandits' ? 'outlaw' : prev.faction) as 'syndicate' | 'vanguard' | 'outlaw' | 'neutral';
-          nextTerritories[territoryId] = {
-            ...terr,
-            controller: otherController,
-            controlPercent: Math.max(5, newControl),
-            contested: true
-          };
-        }
-      }
-
-      return {
-        ...prev,
-        factionWarTreasury: nextTreasury,
-        factionTerritories: nextTerritories
-      };
-    });
-
-    addLogMessage(`⚔️ [DIRECTIVE DEPLOYED]: Ordered "${tacticName}" using Faction Funds! Control of ${gameState.factionTerritories?.[territoryId]?.name || territoryId} boosted!`, 'combat');
-  }, [gameState.faction, gameState.factionWarTreasury, gameState.factionTerritories, playSound, addLogMessage, setGameState]);
-
-  // 14. Follower Expedition Dispatch
-  const handleDispatchFollower = useCallback(() => {
-    if (!selectedFollowerId || !selectedQuestId) {
-      playSound('bump');
-      addLogMessage('❌ Select both an idle companion and a dispatch mission from the ledger.', 'system');
-      return;
-    }
-
-    const follower = gameState.followers.find(f => f.id === selectedFollowerId);
-    const mission = COMPANION_QUEST_BOARD.find(q => q.id === selectedQuestId);
-
-    if (!follower || !mission) return;
-
-    if (follower.hp <= 0) {
-      playSound('bump');
-      addLogMessage('❌ Dead companions cannot go on wilderness quests!', 'system');
-      return;
-    }
-
-    const activeDispatch = gameState.activeCompanionQuests?.find(c => c.followerId === follower.id);
-    if (activeDispatch) {
-      playSound('bump');
-      addLogMessage(`❌ ${follower.name} is already dispatched on a mission!`, 'system');
-      return;
-    }
-
-    const expeditionRank = gameState.guildUpgrades?.['up_expeditions'] || 0;
-    const speedMultiplier = 1.0 - expeditionRank * 0.25;
-    const dynamicTurns = Math.max(10, Math.round(mission.turnsRequired * speedMultiplier));
-
-    playSound('loot');
-    setGameState(prev => {
-      const nextActiveCompanionQuests = [...(prev.activeCompanionQuests || [])];
-      nextActiveCompanionQuests.push({
-        followerId: follower.id,
-        questId: mission.id,
-        title: mission.title,
-        durationTurns: dynamicTurns,
-        rewardGold: mission.rewardGold,
-        rewardXp: mission.rewardXp,
-        rewardMaterials: mission.rewardMaterials
-      });
-
-      const nextFollowers = prev.followers.map(f => {
-        if (f.id === follower.id) {
-          return { ...f, mode: 'wait' as const };
-        }
-        return f;
-      });
-
-      return {
-        ...prev,
-        activeCompanionQuests: nextActiveCompanionQuests,
-        followers: nextFollowers
-      };
-    });
-
-    addLogMessage(`🚀 DISPATCHED: ${follower.name} has set off on the quest [${mission.title}]! Expected completion in ${dynamicTurns} overland steps.`, 'craft');
-    setSelectedFollowerId('');
-    setSelectedQuestId('');
-  }, [selectedFollowerId, selectedQuestId, gameState.followers, gameState.activeCompanionQuests, gameState.guildUpgrades, playSound, addLogMessage, setGameState]);
-
-  // 15. Claim Dispatch Rewards
-  const handleClaimDispatchRewards = useCallback((followerId: string) => {
-    const dispatch = gameState.activeCompanionQuests?.find(c => c.followerId === followerId);
-    if (!dispatch || dispatch.durationTurns > 0) return;
-
-    playSound('loot');
-    setGameState(prev => {
-      const nextStats = {
-        ...prev.playerStats,
-        gold: prev.playerStats.gold + dispatch.rewardGold,
-        xp: prev.playerStats.xp + dispatch.rewardXp
-      };
-
-      const nextMats = { ...prev.inventoryMaterials };
-      if (dispatch.rewardMaterials) {
-        for (const [matId, qty] of Object.entries(dispatch.rewardMaterials)) {
-          nextMats[matId] = (nextMats[matId] || 0) + qty;
-        }
-      }
-
-      const nextCompanionQuests = (prev.activeCompanionQuests || []).filter(c => c.followerId !== followerId);
-
-      const nextFollowers = prev.followers.map(f => {
-        if (f.id === followerId) {
-          return { ...f, mode: 'follow' as const };
-        }
-        return f;
-      });
-
-      return {
-        ...prev,
-        playerStats: nextStats,
-        inventoryMaterials: nextMats,
-        activeCompanionQuests: nextCompanionQuests,
-        followers: nextFollowers
-      };
-    });
-
-    const followerName = gameState.followers.find(f => f.id === followerId)?.name || 'Follower';
-    addLogMessage(`✅ EXPEDITION COMPLETE: ${followerName} has successfully returned from exploration! Earned +${dispatch.rewardGold} Gold, +${dispatch.rewardXp} XP!`, 'loot');
-  }, [gameState.activeCompanionQuests, gameState.followers, playSound, addLogMessage, setGameState]);
-
   return {
     activeSubTab,
     setActiveSubTab,
-    selectedFollowerId,
-    setSelectedFollowerId,
-    selectedQuestId,
-    setSelectedQuestId,
     chunkKey,
     isTownCenter,
     isTown,
@@ -923,11 +645,6 @@ export function useGuildOperations(
     handleStashCatalyst,
     handleStashEquipment,
     handleStashAll,
-    handleForgeFactionGear,
-    handleClaimTaxes,
-    handleContributeGold,
-    handleBuyTactic,
-    handleDispatchFollower,
-    handleClaimDispatchRewards,
+    ...warAndExpeditions,
   };
 }

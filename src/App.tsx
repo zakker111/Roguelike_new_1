@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { GameState, GameLogMessage, EquipmentItem, GlyphScribingResult } from './types';
+import { GameState, GameLogMessage, AppTab, AppTabSetter } from './types';
 import { spawnFollowersOnLevelLoadByReset, generateDungeonProps } from './utils/dungeon';
 import { playSound, getAudioSettings, toggleAudioMute } from './utils/audio';
 import { formatGameTime } from './utils/overworld';
@@ -12,7 +12,9 @@ import { getEffectiveStats } from './utils/scars';
 import gameConfig from './data/gameConfig.json';
 
 import { useAmbientAudio } from './hooks/useAmbientAudio';
-import { AppModalRouter } from './components/modals/AppModalRouter';
+const AppModalRouter = React.lazy(() =>
+  import('./components/modals/AppModalRouter').then((m) => ({ default: m.AppModalRouter }))
+);
 import { initCustomRegistries } from './utils/customRegistryInit';
 import { regenerateCurrentLocation } from './utils/locationRegenerator';
 import { useEquipmentHandlers } from './hooks/useEquipmentHandlers';
@@ -21,7 +23,7 @@ import { useWorldInteraction } from './hooks/useWorldInteraction';
 import { useCraftingEngine } from './hooks/useCraftingEngine';
 import { useAppHotkeys } from './hooks/useAppHotkeys';
 import { useWorldEventHandlers } from './hooks/useWorldEventHandlers';
-import { useSaveLoad } from './hooks/useSaveLoad';
+import { useSaveLoad, getSavedGameSummary, SavedGameSummary, DEFAULT_SAVE_KEY } from './hooks/useSaveLoad';
 import { usePlayerMovement } from './hooks/usePlayerMovement';
 import { useNpcInteraction } from './hooks/useNpcInteraction';
 import { usePoiAndWilderness } from './hooks/usePoiAndWilderness';
@@ -33,10 +35,15 @@ import { useQuestsAndGuild } from './hooks/useQuestsAndGuild';
 import { useCaravanTravel } from './hooks/useCaravanTravel';
 import { useTownServices } from './hooks/useTownServices';
 import { StartScreen } from './components/screens/StartScreen';
-import { GameOverScreen } from './components/screens/GameOverScreen';
-import { VictoryScreen } from './components/screens/VictoryScreen';
-import { GameMainViewport } from './components/views/GameMainViewport';
-import { SPELL_SCROLLS } from './utils/spellScrolls';
+const GameOverScreen = React.lazy(() =>
+  import('./components/screens/GameOverScreen').then((m) => ({ default: m.GameOverScreen }))
+);
+const VictoryScreen = React.lazy(() =>
+  import('./components/screens/VictoryScreen').then((m) => ({ default: m.VictoryScreen }))
+);
+const GameMainViewport = React.lazy(() =>
+  import('./components/views/GameMainViewport').then((m) => ({ default: m.GameMainViewport }))
+);
 import { AppHeaderBar } from './components/AppHeaderBar';
 import MainAppLayout from './components/MainAppLayout';
 import { initStorytellerEventListeners } from './utils/storyteller';
@@ -55,6 +62,7 @@ import {
   useGKeyInteraction,
   useAppModalState,
   useAppTurnCoordinator,
+  useScriptoriumHandlers,
 } from './hooks/app';
 import { createNewGameRun } from './utils/gameStateFactory';
 import { exportAndDownloadGameLogs } from './utils/logExporter';
@@ -68,26 +76,31 @@ export default function App() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isGameOver, setIsGameOver] = useState(false);
   const [isVictory, setIsVictory] = useState(false);
-  const [activeTab, setActiveTab] = useState<'dungeon' | 'forge' | 'chaos' | 'inventory' | 'market' | 'guild' | 'bestiary' | 'chronicles'>('dungeon');
+  const [activeTab, setActiveTab] = useState<AppTab>('dungeon');
 
+  // Play-tracking cookie: count this page visit + capture referrer/UTM attribution once per mount.
+  const visitRecordedRef = useRef(false);
   useEffect(() => {
-    if (activeTab === 'chaos') {
-      setActiveTab('dungeon');
-      setIsGmPanelOpen(true);
-    }
-  }, [activeTab]);
-
-  // Play-tracking cookie: count this page visit + capture referrer/UTM attribution.
-  useEffect(() => {
+    if (visitRecordedRef.current) return;
+    visitRecordedRef.current = true;
     recordVisit();
   }, []);
   const [bagSubTab, setBagSubTab] = useState<'allies' | 'gear' | 'food' | 'resources'>('allies');
   const [dungeonBagTab, setDungeonBagTab] = useState<'allies' | 'gear' | 'food' | 'mats'>('allies');
   const [shakeTrigger, setShakeTrigger] = useState(0);
 
-  // Automatic mobile check & listener
+  // Automatic mobile check & listener (preserves manual desktop/mobile toggle across resizes)
   const [isMobileDevice, setIsMobileDevice] = useState(false);
-  const [forceLayoutMode, setForceLayoutMode] = useState<'mobile' | 'desktop'>('desktop');
+  const [forceLayoutMode, setForceLayoutMode] = useState<'auto' | 'mobile' | 'desktop'>('desktop');
+  const hasManualLayoutOverrideRef = useRef(false);
+
+  const handleSetForceLayoutMode: React.Dispatch<React.SetStateAction<'auto' | 'mobile' | 'desktop'>> = React.useCallback(
+    (valueOrUpdater) => {
+      hasManualLayoutOverrideRef.current = true;
+      setForceLayoutMode(valueOrUpdater);
+    },
+    []
+  );
 
   useEffect(() => {
     const handleCheckMobile = () => {
@@ -97,25 +110,14 @@ export default function App() {
       const isNarrow = window.innerWidth < 1024;
       const isMob = isMobileUA || (isTouch && isNarrow) || isNarrow;
       setIsMobileDevice(isMob);
-      setForceLayoutMode(isMob ? 'mobile' : 'desktop');
+      if (!hasManualLayoutOverrideRef.current) {
+        setForceLayoutMode(isMob ? 'mobile' : 'desktop');
+      }
     };
 
     handleCheckMobile();
     window.addEventListener('resize', handleCheckMobile);
     return () => window.removeEventListener('resize', handleCheckMobile);
-  }, []);
-
-  useEffect(() => {
-    const handleGlobalButtonPress = (e: PointerEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
-      const button = target.closest('button');
-      if (button) {
-        playSound('click');
-      }
-    };
-    window.addEventListener('pointerdown', handleGlobalButtonPress);
-    return () => window.removeEventListener('pointerdown', handleGlobalButtonPress);
   }, []);
 
   // Initialize reactive Storyteller Event Bus listeners
@@ -124,7 +126,7 @@ export default function App() {
     return () => unsubscribeStoryteller();
   }, []);
 
-  const activeMobileView = forceLayoutMode === 'mobile';
+  const activeMobileView = forceLayoutMode === 'mobile' || (forceLayoutMode === 'auto' && isMobileDevice);
 
   // Overlay & modal states managed by modular sub-hook
   const modalState = useAppModalState();
@@ -157,6 +159,24 @@ export default function App() {
     activeQuartermaster, setActiveQuartermaster,
   } = modalState;
   const [isMuted, setIsMuted] = useState(() => getAudioSettings().isAudioMuted);
+  const [savedRunSummary, setSavedRunSummary] = useState<SavedGameSummary | null>(null);
+
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+
+  const handleSetActiveTab: AppTabSetter = React.useCallback(
+    (tabOrUpdater) => {
+      const next = typeof tabOrUpdater === 'function'
+        ? tabOrUpdater(activeTabRef.current)
+        : tabOrUpdater;
+      if (next === 'chaos') {
+        setIsGmPanelOpen(true);
+        return;
+      }
+      setActiveTab(next);
+    },
+    [setIsGmPanelOpen]
+  );
 
   // Core App Game State
   const [gameState, setGameState] = useState<GameState>(() => createNewGameRun(12345));
@@ -206,6 +226,7 @@ export default function App() {
     resetSession();
     playSound('loot');
     const freshState = createNewGameRun();
+    setSavedRunSummary(null);
     setGameState(freshState);
     setIsGameOver(false);
     setIsVictory(false);
@@ -273,7 +294,7 @@ export default function App() {
     addLogMessage,
     playSound,
     executeEnemiesTurn: (px, py) => executeEnemiesTurn(px, py),
-    setActiveTab,
+    setActiveTab: handleSetActiveTab,
     hasEquippedTrait,
     spawnFollowersOnLevelLoadByReset,
     generateDungeonProps,
@@ -284,6 +305,7 @@ export default function App() {
     handleResourceHarvest,
     handleOpenDoor,
   } = useWorldInteraction({
+    gameStateRef,
     setGameState,
     addLogMessage,
     executeEnemiesTurn: (px, py) => executeEnemiesTurn(px, py),
@@ -317,7 +339,7 @@ export default function App() {
   } = useCraftingEngine({
     setGameState,
     addLogMessage,
-    setActiveTab,
+    setActiveTab: handleSetActiveTab,
     gameState,
   });
 
@@ -330,7 +352,7 @@ export default function App() {
     setGameState,
     addLogMessage,
     playSound,
-    setActiveTab,
+    setActiveTab: handleSetActiveTab,
     setActiveDialogueNpc,
     setActiveTravelerNpc,
     setActiveDrunkNpc,
@@ -351,7 +373,7 @@ export default function App() {
     setGameState,
     addLogMessage,
     playSound,
-    setActiveTab,
+    setActiveTab: handleSetActiveTab,
     activeTravelerNpc,
     setActiveTravelerNpc,
     activePoi,
@@ -374,99 +396,19 @@ export default function App() {
     addLogMessage,
   });
 
-  const handleTriggerScriptorium = (scrollTemplateId?: string) => {
-    setActiveScriptoriumScrollTemplateId(scrollTemplateId || 'scroll_fireball');
-    setIsScriptoriumOpen(true);
-  };
-
-  const handleScriptoriumSuccess = (result: GlyphScribingResult) => {
-    const template = SPELL_SCROLLS.find((t) => t.id === activeScriptoriumScrollTemplateId || t.id.includes(activeScriptoriumScrollTemplateId || '')) || SPELL_SCROLLS[0];
-    const isMasterwork = result.isMasterwork || result.outcome === 'flawless';
-
-    // Deduct recipe materials and catalysts
-    const nextMats = { ...gameState.inventoryMaterials };
-    const nextCats = { ...gameState.inventoryCatalysts };
-
-    if (template.recipe) {
-      if (template.recipe.materials) {
-        Object.entries(template.recipe.materials).forEach(([matId, req]) => {
-          nextMats[matId] = Math.max(0, (nextMats[matId] || 0) - req.required);
-        });
-      }
-      if (template.recipe.catalysts) {
-        Object.entries(template.recipe.catalysts).forEach(([catId, req]) => {
-          nextCats[catId] = Math.max(0, (nextCats[catId] || 0) - req.required);
-        });
-      }
-    } else {
-      const parchmentKey = (nextMats['mat_parchment'] || 0) > 0 ? 'mat_parchment' : 'mat_leather';
-      nextMats[parchmentKey] = Math.max(0, (nextMats[parchmentKey] || 0) - 1);
-    }
-
-    const newScroll: EquipmentItem = {
-      id: `scroll_${template.id}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      name: isMasterwork ? `Masterwork ${template.name} 🌟` : `${template.name} 📜`,
-      type: 'scroll' as any,
-      subType: 'Scroll' as any,
-      defense: 0,
-      damage: isMasterwork ? Math.round(template.baseDamage * 1.3) : template.baseDamage,
-      critChance: isMasterwork ? 0.25 : 0.1,
-      range: 6,
-      color: isMasterwork ? '#f59e0b' : '#38bdf8',
-      description: isMasterwork
-        ? `[MASTERWORK INKED] ${template.description} (0 MP cast cost, +30% potency, crafted with precision in the Arcane Scriptorium!)`
-        : template.description,
-      value: isMasterwork ? 300 : 150,
-      durability: 100,
-      maxDurability: 100,
-      isMasterwork: isMasterwork,
-      scrollTemplateId: template.id,
-    };
-
-    playSound('spell');
-
-    setGameState((prev) => ({
-      ...prev,
-      inventoryMaterials: nextMats,
-      inventoryCatalysts: nextCats,
-      equipmentInventory: [...prev.equipmentInventory, newScroll],
-      logs: appendBoundedLogs(prev.logs, {
-        id: `script_${Date.now()}`,
-        text: isMasterwork
-          ? `🌟 [ARCANUM MASTERWORK]: You have flawlessly inscribed ${newScroll.name}! (${result.accuracyScore}% accuracy, 0 MP cost, +30% spell power)`
-          : `📜 [ARCANUM INKED]: You successfully inscribed ${newScroll.name} onto enchanted parchment!`,
-        type: 'loot' as const,
-        timestamp: formatGameTime(prev.gameTime).timeStr,
-      }, 200),
-    }));
-
-    window.dispatchEvent(
-      new CustomEvent('spawn-game-effect', {
-        detail: {
-          x: gameState.playerX,
-          y: gameState.playerY,
-          text: isMasterwork ? `🌟 Masterwork Scroll!` : `+1 Spell Scroll 📜`,
-          type: 'heal',
-        },
-      })
-    );
-  };
-
-  const handleScriptoriumFailure = () => {
-    addLogMessage(`💥 [ARCANUM FIZZLE]: The glyph destabilized and dissolved into ash. Your parchment was lost to the ether.`, 'danger');
-    const parchmentKey =
-      gameState.inventoryMaterials['mat_parchment'] !== undefined &&
-      gameState.inventoryMaterials['mat_parchment'] > 0
-        ? 'mat_parchment'
-        : 'mat_leather';
-    setGameState((prev) => ({
-      ...prev,
-      inventoryMaterials: {
-        ...prev.inventoryMaterials,
-        [parchmentKey]: Math.max(0, (prev.inventoryMaterials[parchmentKey] || 0) - 1),
-      },
-    }));
-  };
+  const {
+    handleTriggerScriptorium,
+    handleScriptoriumSuccess,
+    handleScriptoriumFailure,
+  } = useScriptoriumHandlers({
+    gameState,
+    setGameState,
+    addLogMessage,
+    playSound,
+    activeScriptoriumScrollTemplateId,
+    setActiveScriptoriumScrollTemplateId,
+    setIsScriptoriumOpen,
+  });
 
   const {
     performPlayerAttack,
@@ -501,7 +443,7 @@ export default function App() {
     addLogMessage,
     hasEquippedTrait,
     setShakeTrigger,
-    setActiveTab,
+    setActiveTab: handleSetActiveTab,
     executeEnemiesTurn,
     handleOverworldStairsTransition,
     handleResourceHarvest,
@@ -561,6 +503,7 @@ export default function App() {
     advanceToNextDepth,
     climbStairsUpToOverworld,
     climbToPreviousDepth,
+    handleOverworldStairsTransition,
     setActivePoi,
     setIsSleepOpen,
     interactWithNpc,
@@ -595,8 +538,8 @@ export default function App() {
     setActiveTravelerNpc,
     activeRelicDraft,
     setActiveRelicDraft,
-    activeRecallScroll: !!activeRecallScroll,
-    setActiveRecallScroll: setActiveRecallScroll as any,
+    activeRecallScroll,
+    setActiveRecallScroll,
     activeTargetedScroll,
     setActiveTargetedScroll,
     isHelpOpen,
@@ -620,7 +563,7 @@ export default function App() {
     isWorldMapOpen,
     setIsWorldMapOpen,
     activeTab,
-    setActiveTab,
+    setActiveTab: handleSetActiveTab,
     activeDialogueNpc,
     setActiveDialogueNpc,
     handleBraceDefense,
@@ -628,29 +571,62 @@ export default function App() {
     climbToPreviousDepth,
     advanceToNextDepth,
     descendToDungeonFirstFloor,
+    handleOverworldStairsTransition,
     handleGKeyInteract,
     makeMove,
     addLogMessage,
   });
 
-  // Persistent Save & Load engine hook
+  // Persistent Save & Load engine hook (auto-save only runs during an active live run)
   const { saveGame, loadGame, exportSaveToFile } = useSaveLoad({
     gameStateRef,
     setGameState,
     addLogMessage,
+    enabled: isPlaying && !isGameOver && !isVictory,
   });
 
-  // Auto-load existing save on startup if available
+  // Detect existing save on startup so StartScreen can offer "Continue Expedition"
   useEffect(() => {
-    const raw = localStorage.getItem('shadow_over_oakhaven_save_v1');
-    if (raw) {
-      try {
-        loadGame('shadow_over_oakhaven_save_v1');
-      } catch (err) {
-        console.warn('Auto-load failed:', err);
+    try {
+      const summary = getSavedGameSummary(DEFAULT_SAVE_KEY);
+      if (summary) {
+        setSavedRunSummary(summary);
       }
+    } catch (err) {
+      console.warn('Save detection failed:', err);
     }
   }, []);
+
+  const handleContinueSavedGame = () => {
+    const loaded = loadGame(DEFAULT_SAVE_KEY);
+    if (!loaded) {
+      setSavedRunSummary(null);
+      playSound('bump');
+      return;
+    }
+    resetSession();
+    playSound('loot');
+    setIsGameOver(false);
+    setIsVictory(false);
+    setIsPlaying(true);
+    setActiveTab('dungeon');
+  };
+
+  const handleSaveGameFromHeader = () => {
+    const ok = saveGame(DEFAULT_SAVE_KEY);
+    if (ok) {
+      playSound('loot');
+      setSavedRunSummary(getSavedGameSummary(DEFAULT_SAVE_KEY));
+    } else {
+      playSound('bump');
+    }
+    return ok;
+  };
+
+  const handleExportSaveFromHeader = () => {
+    playSound('click');
+    exportSaveToFile();
+  };
 
   // Equipped Gear & Inventory Handlers Hook
   const {
@@ -670,7 +646,7 @@ export default function App() {
     setGameState,
     addLogMessage,
     setActiveTargetedScroll,
-    setActiveTab,
+    setActiveTab: handleSetActiveTab,
     setActiveRecallScroll,
   });
 
@@ -683,13 +659,13 @@ export default function App() {
   const { buyItemFromMerchant, sellItemToMerchant } = useTradeEconomy({
     setGameState,
     addLog: addLogMessage,
-    playSound: (s) => playSound(s as any),
+    playSound,
   });
 
   const { acceptGuildQuest, claimQuestReward } = useQuestsAndGuild({
     setGameState,
     addLog: addLogMessage,
-    playSound: (s) => playSound(s as any),
+    playSound,
   });
 
   const {
@@ -698,10 +674,11 @@ export default function App() {
     handleResolveCaravanEncounterOption,
     handleCompleteCaravanTravel,
   } = useCaravanTravel({
+    gameStateRef,
     setGameState,
     addLogMessage,
-    playSound: (s) => playSound(s as any),
-    setActiveTab,
+    playSound,
+    setActiveTab: handleSetActiveTab,
   });
 
   const {
@@ -713,7 +690,7 @@ export default function App() {
   } = useTownServices({
     setGameState,
     addLogMessage,
-    playSound: (s) => playSound(s as any),
+    playSound,
   });
 
   const {
@@ -806,7 +783,7 @@ export default function App() {
           climbStairsUpToOverworld={climbStairsUpToOverworld}
           climbToPreviousDepth={climbToPreviousDepth}
           forceLayoutMode={forceLayoutMode}
-          setForceLayoutMode={setForceLayoutMode}
+          setForceLayoutMode={handleSetForceLayoutMode}
           isMuted={isMuted}
           toggleAudioMute={toggleAudioMute}
           setIsMuted={setIsMuted}
@@ -816,139 +793,159 @@ export default function App() {
           setIsWorldThreatOpen={setIsWorldThreatOpen}
           setIsWorldMapOpen={setIsWorldMapOpen}
           playSound={playSound}
-          setActiveTab={setActiveTab}
+          setActiveTab={handleSetActiveTab}
           setIsGodPanelOpen={setIsGodPanelOpen}
           setIsGmPanelOpen={setIsGmPanelOpen}
           setIsGameOver={setIsGameOver}
+          onSaveGame={handleSaveGameFromHeader}
+          onExportSave={handleExportSaveFromHeader}
         />
       )}
       overlays={(
-        <AppModalRouter
-          {...modalState}
-          playSound={playSound}
-          gameState={gameState}
-          setGameState={setGameState}
-          addLogMessage={addLogMessage}
-          handleRegenerateCurrentLocation={handleRegenerateCurrentLocation}
-          handleConfirmSleep={handleConfirmSleep}
-          handleCatchFish={handleCatchFish}
-          handleFailFish={handleFailFish}
-          handleOpenChest={handleOpenChest}
-          handleConsumeLockpick={handleConsumeLockpick}
-          handlePoiChoiceSelected={handlePoiChoiceSelected}
-          handleDrunkNpcEffects={handleDrunkNpcEffects}
-          handleTravelerTrade={handleTravelerTrade}
-          handleTravelerAttack={handleTravelerAttack}
-          handleAcceptQuest={handleAcceptQuest}
-          handleTurnInQuest={handleTurnInQuest}
-          handleConfirmUnlawfulAttack={handleConfirmUnlawfulAttack}
-          handleRecallTeleport={handleRecallTeleport}
-          onAttuneWaystone={handleAttuneWaystone}
-          onWaystoneFastTravel={handleWaystoneFastTravel}
-          onChallengeGuardian={handleChallengeBiomeGuardian}
-          handleResolveCaravanEncounterOption={handleResolveCaravanEncounterOption}
-          handleAdvanceCaravanTravel={handleAdvanceCaravanTravel}
-          handleCompleteCaravanTravel={handleCompleteCaravanTravel}
-          handleScriptoriumSuccess={handleScriptoriumSuccess}
-          handleScriptoriumFailure={handleScriptoriumFailure}
-          onTriggerScriptorium={handleTriggerScriptorium}
-          onOpenNpcTrade={handleOpenNpcTrade}
-          setActiveTab={setActiveTab}
-        />
+        <React.Suspense fallback={null}>
+          <AppModalRouter
+            {...modalState}
+            playSound={playSound}
+            gameState={gameState}
+            setGameState={setGameState}
+            addLogMessage={addLogMessage}
+            handleRegenerateCurrentLocation={handleRegenerateCurrentLocation}
+            handleConfirmSleep={handleConfirmSleep}
+            handleCatchFish={handleCatchFish}
+            handleFailFish={handleFailFish}
+            handleOpenChest={handleOpenChest}
+            handleConsumeLockpick={handleConsumeLockpick}
+            handlePoiChoiceSelected={handlePoiChoiceSelected}
+            handleDrunkNpcEffects={handleDrunkNpcEffects}
+            handleTravelerTrade={handleTravelerTrade}
+            handleTravelerAttack={handleTravelerAttack}
+            handleAcceptQuest={handleAcceptQuest}
+            handleTurnInQuest={handleTurnInQuest}
+            handleConfirmUnlawfulAttack={handleConfirmUnlawfulAttack}
+            handleRecallTeleport={handleRecallTeleport}
+            onAttuneWaystone={handleAttuneWaystone}
+            onWaystoneFastTravel={handleWaystoneFastTravel}
+            onChallengeGuardian={handleChallengeBiomeGuardian}
+            handleResolveCaravanEncounterOption={handleResolveCaravanEncounterOption}
+            handleAdvanceCaravanTravel={handleAdvanceCaravanTravel}
+            handleCompleteCaravanTravel={handleCompleteCaravanTravel}
+            handleScriptoriumSuccess={handleScriptoriumSuccess}
+            handleScriptoriumFailure={handleScriptoriumFailure}
+            onTriggerScriptorium={handleTriggerScriptorium}
+            onOpenNpcTrade={handleOpenNpcTrade}
+            setActiveTab={handleSetActiveTab}
+          />
+        </React.Suspense>
       )}
     >
       {!isPlaying ? (
-        <StartScreen onStartNewGame={handleStartNewGame} />
+        <StartScreen
+          onStartNewGame={handleStartNewGame}
+          savedRunSummary={savedRunSummary}
+          onContinueSavedGame={handleContinueSavedGame}
+        />
       ) : isGameOver ? (
-        <GameOverScreen
-          gameState={gameState}
-          onDownloadLogs={handleDownloadLogs}
-          onStartNewGame={handleStartNewGame}
-        />
+        <React.Suspense fallback={null}>
+          <GameOverScreen
+            gameState={gameState}
+            onDownloadLogs={handleDownloadLogs}
+            onStartNewGame={handleStartNewGame}
+          />
+        </React.Suspense>
       ) : isVictory ? (
-        <VictoryScreen
-          gameState={gameState}
-          onDownloadLogs={handleDownloadLogs}
-          onStartNewGame={handleStartNewGame}
-        />
+        <React.Suspense fallback={null}>
+          <VictoryScreen
+            gameState={gameState}
+            onDownloadLogs={handleDownloadLogs}
+            onStartNewGame={handleStartNewGame}
+          />
+        </React.Suspense>
       ) : (
-        <GameMainViewport
-          onOpenQuartermaster={handleOpenQuartermaster}
-          activeMobileView={activeMobileView}
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
-          gameState={gameState}
-          setGameState={setGameState}
-          playSound={playSound}
-          scrollTabBar={scrollTabBar}
-          effectiveMaxHp={effectiveMaxHp}
-          effectivePlayerDef={effectivePlayerDef}
-          brokenArmorDefReduction={brokenArmorDefReduction}
-          selectedSpellId={selectedSpellId}
-          setSelectedSpellId={setSelectedSpellId}
-          handleUnequipArmor={handleUnequipArmor}
-          handleUnequipWeapon={handleUnequipWeapon}
-          handleEquipItem={handleEquipItem}
-          setActivePoi={setActivePoi}
-          handleInteractWithDungeonShrine={handleInteractWithDungeonShrine}
-          setIsFishingOpen={setIsFishingOpen}
-          setIsWorldMapOpen={setIsWorldMapOpen}
-          handleTileClick={handleTileClick}
-          shakeTrigger={shakeTrigger}
-          activeTargetedScroll={activeTargetedScroll}
-          setActiveTargetedScroll={setActiveTargetedScroll}
-          handleClearLogs={handleClearLogs}
-          handleDownloadLogs={handleDownloadLogs}
-          makeMove={makeMove}
-          handleGKeyInteract={handleGKeyInteract}
-          handleBraceDefense={handleBraceDefense}
-          handleCraftComplete={handleCraftComplete}
-          handlePlaceCampfire={handlePlaceCampfire}
-          handlePlaceAnvil={handlePlaceAnvil}
-          handlePlaceBedroll={handlePlaceBedroll}
-          handlePlaceFieldTent={handlePlaceFieldTent}
-          handleCookMeat={handleCookMeat}
-          handleCookFish={handleCookFish}
-          handleCookPrimeMeat={handleCookPrimeMeat}
-          handleCraftFishingPole={handleCraftFishingPole}
-          handleCraftLockpicks={handleCraftLockpicks}
-          handleCraftHatchet={handleCraftHatchet}
-          handleCraftPickaxe={handleCraftPickaxe}
-          handleRestCampfire={handleRestCampfire}
-          handleMutateItem={handleMutateItem}
-          handleUpgradeItem={handleUpgradeItem}
-          handleCraftRecallScroll={handleCraftRecallScroll}
-          handleCraftSpellScroll={handleCraftSpellScroll}
-          onTriggerScriptorium={handleTriggerScriptorium}
-          handleCookRecipe={handleCookRecipe}
-          handleBrewPotion={handleBrewPotion}
-          handleUpgradeApothecary={handleUpgradeApothecary}
-          handleEatMeat={handleEatMeat}
-          handleDiscardItem={handleDiscardItem}
-          handleDiscardMaterial={handleDiscardMaterial}
-          handleDiscardCatalyst={handleDiscardCatalyst}
-          handleShiftCatalyst={handleShiftCatalyst}
-          handleUnstableReactorSurge={handleUnstableReactorSurge}
-          handleUnequipHelmet={handleUnequipHelmet}
-          handleUnequipBoots={handleUnequipBoots}
-          handleUnequipShield={handleUnequipShield}
-          handleUnequipGloves={handleUnequipGloves}
-          handleUnequipAmulet={handleUnequipAmulet}
-          handleAdjustAttribute={handleAdjustAttribute}
-          handleStartCaravanTravel={handleStartCaravanTravel}
-          handleRepairAll={handleRepairAll}
-          handleRepairItem={handleRepairItem}
-          handleUpgradeBlacksmith={handleUpgradeBlacksmith}
-          handleBuyRumor={handleBuyRumor}
-          handleTavernRest={handleTavernRest}
-          handleHireMercenary={handleHireMercenary}
-          handleBuyEnchantedGear={handleBuyEnchantedGear}
-          handleBuyEquipment={handleBuyEquipment}
-          handleBuyResource={handleBuyResource}
-          handleSellEquipment={handleSellEquipment}
-          handleSellResource={handleSellResource}
-          addLogMessage={addLogMessage}
-        />
+        <React.Suspense
+          fallback={
+            <div className="flex-1 flex items-center justify-center p-8 text-slate-400 text-xs font-mono uppercase tracking-wider">
+              Loading dungeon viewport...
+            </div>
+          }
+        >
+          <GameMainViewport
+            onOpenQuartermaster={handleOpenQuartermaster}
+            activeMobileView={activeMobileView}
+            activeTab={activeTab}
+            setActiveTab={handleSetActiveTab}
+            gameState={gameState}
+            setGameState={setGameState}
+            playSound={playSound}
+            scrollTabBar={scrollTabBar}
+            effectiveMaxHp={effectiveMaxHp}
+            effectivePlayerDef={effectivePlayerDef}
+            brokenArmorDefReduction={brokenArmorDefReduction}
+            selectedSpellId={selectedSpellId}
+            setSelectedSpellId={setSelectedSpellId}
+            handleUnequipArmor={handleUnequipArmor}
+            handleUnequipWeapon={handleUnequipWeapon}
+            handleEquipItem={handleEquipItem}
+            setActivePoi={setActivePoi}
+            handleInteractWithDungeonShrine={handleInteractWithDungeonShrine}
+            setIsFishingOpen={setIsFishingOpen}
+            setIsWorldMapOpen={setIsWorldMapOpen}
+            handleTileClick={handleTileClick}
+            shakeTrigger={shakeTrigger}
+            activeTargetedScroll={activeTargetedScroll}
+            setActiveTargetedScroll={setActiveTargetedScroll}
+            handleClearLogs={handleClearLogs}
+            handleDownloadLogs={handleDownloadLogs}
+            makeMove={makeMove}
+            handleGKeyInteract={handleGKeyInteract}
+            handleBraceDefense={handleBraceDefense}
+            handleCraftComplete={handleCraftComplete}
+            handlePlaceCampfire={handlePlaceCampfire}
+            handlePlaceAnvil={handlePlaceAnvil}
+            handlePlaceBedroll={handlePlaceBedroll}
+            handlePlaceFieldTent={handlePlaceFieldTent}
+            handleCookMeat={handleCookMeat}
+            handleCookFish={handleCookFish}
+            handleCookPrimeMeat={handleCookPrimeMeat}
+            handleCraftFishingPole={handleCraftFishingPole}
+            handleCraftLockpicks={handleCraftLockpicks}
+            handleCraftHatchet={handleCraftHatchet}
+            handleCraftPickaxe={handleCraftPickaxe}
+            handleRestCampfire={handleRestCampfire}
+            handleMutateItem={handleMutateItem}
+            handleUpgradeItem={handleUpgradeItem}
+            handleCraftRecallScroll={handleCraftRecallScroll}
+            handleCraftSpellScroll={handleCraftSpellScroll}
+            onTriggerScriptorium={handleTriggerScriptorium}
+            handleCookRecipe={handleCookRecipe}
+            handleBrewPotion={handleBrewPotion}
+            handleUpgradeApothecary={handleUpgradeApothecary}
+            handleEatMeat={handleEatMeat}
+            handleDiscardItem={handleDiscardItem}
+            handleDiscardMaterial={handleDiscardMaterial}
+            handleDiscardCatalyst={handleDiscardCatalyst}
+            handleShiftCatalyst={handleShiftCatalyst}
+            handleUnstableReactorSurge={handleUnstableReactorSurge}
+            handleUnequipHelmet={handleUnequipHelmet}
+            handleUnequipBoots={handleUnequipBoots}
+            handleUnequipShield={handleUnequipShield}
+            handleUnequipGloves={handleUnequipGloves}
+            handleUnequipAmulet={handleUnequipAmulet}
+            handleAdjustAttribute={handleAdjustAttribute}
+            handleStartCaravanTravel={handleStartCaravanTravel}
+            handleRepairAll={handleRepairAll}
+            handleRepairItem={handleRepairItem}
+            handleUpgradeBlacksmith={handleUpgradeBlacksmith}
+            handleBuyRumor={handleBuyRumor}
+            handleTavernRest={handleTavernRest}
+            handleHireMercenary={handleHireMercenary}
+            handleBuyEnchantedGear={handleBuyEnchantedGear}
+            handleBuyEquipment={handleBuyEquipment}
+            handleBuyResource={handleBuyResource}
+            handleSellEquipment={handleSellEquipment}
+            handleSellResource={handleSellResource}
+            addLogMessage={addLogMessage}
+          />
+        </React.Suspense>
       )}
     </MainAppLayout>
   );

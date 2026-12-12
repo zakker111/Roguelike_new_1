@@ -143,6 +143,13 @@ export const TradeModal: React.FC<TradeModalProps> = ({
           onBuyRumor={handleBuyRumor}
           onTavernRest={handleTavernRest}
           onHireMercenary={handleHireMercenary}
+          artoUnavailable={Boolean(
+            gameState.foundArto ||
+            gameState.spawnedArto ||
+            gameState.followers?.some(
+              (f) => f && ((f.name || '').toLowerCase().includes('arto') || f.archetypeId === 'berserker')
+            )
+          )}
         />
       )}
 

@@ -16,6 +16,7 @@ import {
 } from '../../utils/gameUtils';
 import { WEATHER_EFFECTS } from '../../utils/weatherEngine';
 import { executeDamagePipeline } from '../../events/pipeline/pipelines/damagePipeline';
+import { nextRunInt, runChance } from '../../engine/rules/DeterministicRng';
 
 export interface CombatHitResult {
   isMagic: boolean;
@@ -94,7 +95,7 @@ export function calculatePlayerCombatHit(
       activeEffectsCritBonus +
       factionCritBonus
   );
-  const rollCrit = isBroken ? false : Math.random() < finalCritChance;
+  const rollCrit = isBroken ? false : runChance(finalCritChance);
   if (playerExhaustion > 40 && !isBroken) {
     addLogMessage(
       `💤 [EXHAUSTED]: Physical fatigue (${playerExhaustion}% exhaustion) dampens your reflexes, reducing your critical strike chance to ${Math.round(
@@ -137,7 +138,7 @@ export function calculatePlayerCombatHit(
     baseHit = Math.round(baseHit * spellScale);
   }
 
-  const playerDmgMult = (window as any).arenaPlayerDamageMultiplier || 1.0;
+  const playerDmgMult = (typeof window !== 'undefined' ? (window as any).arenaPlayerDamageMultiplier : 1.0) || 1.0;
   baseHit = Math.round(baseHit * playerDmgMult);
 
   let critMult = 2.0;
@@ -155,14 +156,14 @@ export function calculatePlayerCombatHit(
     );
   }
 
-  if (rollCrit && gameState.followers && gameState.followers.length > 0 && Math.random() < 0.6) {
+  if (rollCrit && gameState.followers && gameState.followers.length > 0 && runChance(0.6)) {
     const folName = gameState.followers[0].name;
     const cheers = [
       `🛡️ ${folName}: "Sensational strike, master! Keep pressing!"`,
       `🛡️ ${folName}: "A devastating critical hit! Their armor shattered!"`,
       `🛡️ ${folName}: "By the Ancients, what a strike!"`
     ];
-    addLogMessage(cheers[Math.floor(Math.random() * cheers.length)], 'loot');
+    addLogMessage(cheers[nextRunInt(0, cheers.length - 1)], 'loot');
   }
 
   const catalyst = weapon.catalystUsed;
@@ -191,7 +192,7 @@ export function calculatePlayerCombatHit(
           addLogMessage(catMod.logText, 'craft');
         }
       }
-      if (mods.blindnessChance && Math.random() < mods.blindnessChance) {
+      if (mods.blindnessChance && runChance(mods.blindnessChance)) {
         finalHit = Math.floor(finalHit * (mods.blindnessMultiplier ?? 0.5));
         if (mods.blindnessLog) {
           addLogMessage(mods.blindnessLog, 'danger');
@@ -319,7 +320,7 @@ export function calculatePlayerCombatHit(
   const finalDmg = pipelineResult.cancelled ? 0 : pipelineResult.finalDamage;
 
   let isPhased = false;
-  if (enemy.affixes?.includes('phasing') && Math.random() < 0.25) {
+  if (enemy.affixes?.includes('phasing') && runChance(0.25)) {
     isPhased = true;
   }
 

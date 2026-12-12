@@ -1,5 +1,6 @@
 import {
-  TileType
+  TileType,
+  PlayerStats
 } from '../../../types';
 import {
   isLunarBlessingActive,
@@ -15,16 +16,25 @@ import { isPlayerIndoors } from '../../../utils/buildingAudio';
 import { isPlayerInvincible } from '../../../utils/invincibility';
 import { evaluateScarAcquisition } from '../../../utils/scars';
 import { BASIC_MATERIALS, ELEMENTAL_CATALYSTS } from '../../../utils/itemsData';
-import gameConfig from '../../../data/gameConfig.json';
+import { applyPlayerXpAndLevelUps } from '../../../utils/levelUp';
 import { UsePlayerTurnMovementProps } from './types';
 import { gameEventBus } from '../../../events/core/EventBus';
 import { applyStatusToList } from '../../../effects/statusEngine';
 import { createOutpostQuartermaster } from '../../../world/outposts';
+import { healFollowersOnRest } from '../../../utils/followerCare';
+import {
+  getRunRngState,
+  setRunRngState,
+  nextRunInt,
+  nextRunRandom,
+  runChance
+} from '../../../engine/rules/DeterministicRng';
 
 export function resolveStepEffects(
   targetX: number,
   targetY: number,
-  props: UsePlayerTurnMovementProps
+  props: UsePlayerTurnMovementProps,
+  options?: { skipRngSync?: boolean }
 ) {
   const {
     gameState,
@@ -42,6 +52,10 @@ export function resolveStepEffects(
   let nextHp = stats.hp;
   let activeMoveScars = stats.scars ? [...stats.scars] : [];
 
+  if (!options?.skipRngSync && gameState.rngState !== undefined) {
+    setRunRngState(gameState.rngState);
+  }
+
   const steppedTrapIndex = gameState.traps.findIndex((t) => t.x === targetX && t.y === targetY);
   let nextTraps = [...gameState.traps];
 
@@ -52,7 +66,7 @@ export function resolveStepEffects(
     const activeTrap = gameState.traps[steppedTrapIndex];
     if (!activeTrap.triggered || activeTrap.type === 'FireVent') {
       if (activeTrap.detected && !activeTrap.triggered) {
-        const roll = Math.floor(Math.random() * 20) + 1;
+        const roll = nextRunInt(1, 20);
         const disarmSkill = (stats.dex || 10) + currentScoutingLvl * 4;
         const difficulty = activeTrap.type === 'FireVent' ? 18 : activeTrap.type === 'PoisonGas' ? 14 : 12;
 
@@ -80,7 +94,7 @@ export function resolveStepEffects(
           });
           window.dispatchEvent(ev);
         } else {
-          const luckRoll = Math.random();
+          const luckRoll = nextRunRandom();
           const effectiveLck = getEffectiveAttribute(gameState, 'lck');
           const evadeChance = Math.min(0.75, Math.max(0.05, effectiveLck * 0.02));
           if (luckRoll < evadeChance) {
@@ -101,7 +115,7 @@ export function resolveStepEffects(
             let trapDamage = 6;
             let trapLog = '';
             if (activeTrap.type === 'Spikes') {
-              trapDamage = Math.floor(Math.random() * 5) + 6;
+              trapDamage = nextRunInt(6, 10);
               trapLog = `💥 [DISARM FAIL]: (Roll ${roll} + Skill ${disarmSkill} vs DC ${difficulty}) Your fingers slip! Spikes snap! Sustained -${trapDamage} HP.`;
               nextTraps[steppedTrapIndex] = { ...activeTrap, triggered: true, detected: true, hidden: false };
             } else if (activeTrap.type === 'PoisonGas') {
@@ -174,7 +188,7 @@ export function resolveStepEffects(
           }
         }
       } else {
-        const luckRoll = Math.random();
+        const luckRoll = nextRunRandom();
         const effectiveLck = getEffectiveAttribute(gameState, 'lck');
         const evadeChance = Math.min(0.75, Math.max(0.05, effectiveLck * 0.02));
         if (luckRoll < evadeChance) {
@@ -196,7 +210,7 @@ export function resolveStepEffects(
           let trapDamage = 6;
           let trapLog = '';
           if (activeTrap.type === 'Spikes') {
-            trapDamage = Math.floor(Math.random() * 5) + 6;
+            trapDamage = nextRunInt(6, 10);
             trapLog = `💥 SNAP! Hidden iron spikes impale you! Sustained -${trapDamage} HP.`;
             nextTraps[steppedTrapIndex] = { ...activeTrap, triggered: true, detected: true, hidden: false };
           } else if (activeTrap.type === 'PoisonGas') {
@@ -288,7 +302,7 @@ export function resolveStepEffects(
     if (dist <= scanRadius) {
       const baseChance =
         0.2 + stats.dex * 0.01 + stats.lck * 0.01 + stats.int * 0.015 + currentScoutingLvl * 0.1;
-      if (Math.random() < baseChance) {
+      if (runChance(baseChance)) {
         detectedCount++;
         if (dist > 2 || stats.int >= 15) {
           detectedViaIntellect++;
@@ -380,6 +394,10 @@ export function resolveStepEffects(
     playerY: targetY
   });
 
+  let stepHpHeal = 0;
+  let stepExhaustionReduce = 0;
+  let stepHealFollowersOnBed = false;
+
   if (!wasIndoors && nowIndoors) {
     playSound('door_open', { volume: 0.7 });
     playSound('indoor_entry', { volume: 0.5 });
@@ -403,30 +421,27 @@ export function resolveStepEffects(
       setActiveTab('forge');
     } else if (stepTile === TileType.Fireplace) {
       addLogMessage('🔥 [FORGE HEARTH]: Searing heat radiates from the roaring forge hearth, warming you and cleansing chill.', 'system');
-      setGameState((prev) => ({
-        ...prev,
-        playerStats: {
-          ...prev.playerStats,
-          exhaustion: Math.max(0, (prev.playerStats.exhaustion || 0) - 10),
-          hp: Math.min(prev.playerStats.maxHp, prev.playerStats.hp + 5)
-        }
-      }));
+      if (nextHp > 0) {
+        stepHpHeal = 5;
+        stepExhaustionReduce = 10;
+        nextHp = Math.min(stats.maxHp, nextHp + stepHpHeal);
+      }
     } else if (stepTile === TileType.Chair) {
       addLogMessage('🪑 [SEATED REST]: You sit down comfortably on the wooden chair/stool to rest your feet and catch your breath.', 'system');
     } else if (stepTile === TileType.Bed) {
-      addLogMessage('🛏️ [COT REST]: You lie down on the comfortable cot to rest up. Restored +20 HP!', 'system');
-      setGameState((prev) => ({
-        ...prev,
-        playerStats: {
-          ...prev.playerStats,
-          hp: Math.min(prev.playerStats.maxHp, prev.playerStats.hp + 20),
-          exhaustion: Math.max(0, (prev.playerStats.exhaustion || 0) - 25)
-        }
-      }));
+      addLogMessage('🛏️ [COT REST]: You lie down on the comfortable cot to rest up. Restored +20 HP (and allies recover health)!', 'system');
+      if (nextHp > 0) {
+        stepHpHeal = 20;
+        stepExhaustionReduce = 25;
+        stepHealFollowersOnBed = true;
+        nextHp = Math.min(stats.maxHp, nextHp + stepHpHeal);
+      }
     }
   } else {
     playSound('grass_step', { volume: 0.06 });
   }
+
+  const stepRngState = getRunRngState();
 
   setGameState((prev) => {
     let activeEffectsList = prev.playerStats.activeEffects ? [...prev.playerStats.activeEffects] : [];
@@ -465,17 +480,27 @@ export function resolveStepEffects(
     }
 
     let nextOverworldChunks = { ...prev.overworldChunks };
-    let finalHp = Math.min(prev.playerStats.maxHp, nextHp);
-    let finalXp = prev.playerStats.xp;
-    let finalLevel = prev.playerStats.level;
-    let finalNextLevelXp = prev.playerStats.nextLevelXp;
-    let finalMaxHp = prev.playerStats.maxHp;
-    let finalMaxMp = prev.playerStats.maxMp;
-    let finalMp = prev.playerStats.mp;
-    let finalAtk = prev.playerStats.atk;
-    let finalDef = prev.playerStats.def;
-    let finalUnspentPoints = prev.playerStats.unspentPoints || 0;
-    let finalGold = prev.playerStats.gold + collectedGold;
+    let nextFollowers = prev.followers;
+    let nextEnemies = prev.enemies;
+    if (stepHealFollowersOnBed) {
+      const healedFol = healFollowersOnRest(prev.followers, prev.enemies, 0.25);
+      nextFollowers = healedFol.followers;
+      nextEnemies = healedFol.enemies;
+    }
+
+    const baseHp = nextHp > 0
+      ? Math.min(prev.playerStats.maxHp, Math.max(1, nextHp))
+      : 0;
+    const baseExhaustion = stepExhaustionReduce > 0
+      ? Math.max(0, (prev.playerStats.exhaustion || 0) - stepExhaustionReduce)
+      : prev.playerStats.exhaustion;
+
+    let finalStats: PlayerStats = {
+      ...prev.playerStats,
+      hp: baseHp,
+      gold: prev.playerStats.gold + collectedGold,
+      exhaustion: baseExhaustion,
+    };
     let finalFactionRep = prev.factionReputation
       ? { ...prev.factionReputation }
       : { syndicate: 0, vanguard: 0, bandits: 0 };
@@ -488,7 +513,7 @@ export function resolveStepEffects(
       const wt = currentChunkObj.watchtower;
       if (wt) {
         if (!wt.isClaimed) {
-          const garrisonAlive = prev.enemies.some(
+          const garrisonAlive = nextEnemies.some(
             (e) =>
               e.id?.includes(`_${prev.currentChunkX}_${prev.currentChunkY}`) &&
               (e.id?.startsWith('wt_commander_') ||
@@ -538,28 +563,16 @@ export function resolveStepEffects(
                 timestamp: formatGameTime(prev.gameTime).timeStr
               });
 
-              let updatedXp = finalXp + 150;
-              const bonuses = gameConfig.levelUpBonuses;
-              while (updatedXp >= finalNextLevelXp) {
-                finalLevel += 1;
-                updatedXp -= finalNextLevelXp;
-                finalNextLevelXp = Math.floor(finalNextLevelXp * bonuses.xpThresholdMultiplier);
-                finalMaxHp += bonuses.maxHp;
-                finalHp = finalMaxHp;
-                finalMaxMp += bonuses.maxMp;
-                finalMp = finalMaxMp;
-                finalAtk += bonuses.atk;
-                finalDef += bonuses.def;
-                finalUnspentPoints += bonuses.attributePoints;
-
+              const lvlRes = applyPlayerXpAndLevelUps(finalStats, 150);
+              finalStats = lvlRes.nextStats;
+              lvlRes.levelUpLogs.forEach((msg, idx) => {
                 nextLogs.push({
-                  id: `lvl_up_wt_${Date.now()}_${finalLevel}`,
-                  text: `🌟 LEVEL UP! You reached Level ${finalLevel}! (+${bonuses.attributePoints} Stat Points, +${bonuses.maxHp} Max HP)`,
+                  id: `lvl_up_wt_${Date.now()}_${idx}`,
+                  text: msg,
                   type: 'quest',
                   timestamp: formatGameTime(prev.gameTime).timeStr
                 });
-              }
-              finalXp = updatedXp;
+              });
 
               if (playerFaction !== 'neutral') {
                 const currentRep = finalFactionRep[playerFaction] || 0;
@@ -595,7 +608,10 @@ export function resolveStepEffects(
         } else {
           if (wt.taxGoldAccumulated > 0) {
             playSound('loot');
-            finalGold += wt.taxGoldAccumulated;
+            finalStats = {
+              ...finalStats,
+              gold: finalStats.gold + wt.taxGoldAccumulated
+            };
             nextLogs.push({
               id: `tax_collected_${Date.now()}`,
               text: `💰 [TAX COLLECTED]: Collected +${wt.taxGoldAccumulated} Gold in tribute tax from the watchtower garrison!`,
@@ -643,21 +659,13 @@ export function resolveStepEffects(
       inventoryMaterials: updatedMaterials,
       inventoryCatalysts: updatedCatalysts,
       equipmentInventory: updatedEquipment,
+      followers: nextFollowers,
+      enemies: nextEnemies,
       overworldChunks: nextOverworldChunks,
       logs: nextLogs,
+      rngState: stepRngState,
       playerStats: {
-        ...prev.playerStats,
-        hp: finalHp,
-        xp: finalXp,
-        level: finalLevel,
-        nextLevelXp: finalNextLevelXp,
-        maxHp: finalMaxHp,
-        maxMp: finalMaxMp,
-        mp: finalMp,
-        atk: finalAtk,
-        def: finalDef,
-        unspentPoints: finalUnspentPoints,
-        gold: finalGold,
+        ...finalStats,
         turnsPlayed: currentTurns,
         scars: activeMoveScars,
         activeEffects: activeEffectsList,

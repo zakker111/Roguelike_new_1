@@ -2,6 +2,8 @@ import React, { useState, useRef } from 'react';
 import { GameState, EquipmentItem } from '../types';
 import { getItemWeight, getMaterialUnitWeight } from '../utils/itemWeight';
 import { getStandardFollowerCount, getSpecialCatFollowerCount, isSpecialCat } from '../utils/specialCats';
+import { isLuggageFollower, hasLuggageCompanion, getLuggageUsedWeight, getLuggageMaxWeight } from '../utils/luggageCompanion';
+import { LuggageIcon } from './LuggageIcon';
 import { DiscardGumpModal, DiscardGumpData } from './DiscardGumpModal';
 
 interface DungeonGlancePanelProps {
@@ -116,6 +118,11 @@ function DungeonGlancePanelComponent({
             {getSpecialCatFollowerCount(gameState.followers) > 0 && (
               <span className="ml-1.5 text-amber-300 font-bold">(+{getSpecialCatFollowerCount(gameState.followers)} 🐈 Special)</span>
             )}
+            {hasLuggageCompanion(gameState.followers) && (
+              <span className="ml-1.5 text-amber-400 font-bold inline-flex items-center gap-1 align-middle">
+                (+<LuggageIcon size={13} /> Chest)
+              </span>
+            )}
           </span>
         </div>
       </div>
@@ -149,7 +156,7 @@ function DungeonGlancePanelComponent({
                           className="w-8 h-8 rounded flex items-center justify-center text-sm font-bold border border-slate-700 text-white font-mono shadow-inner shrink-0"
                           style={{ backgroundColor: `${f.color}20`, borderColor: f.color }}
                         >
-                          {f.char}
+                          {isLuggageFollower(f) ? <LuggageIcon size={20} /> : f.char}
                         </div>
                         <div>
                           <div className="flex items-center gap-1.5">
@@ -159,16 +166,31 @@ function DungeonGlancePanelComponent({
                                 Special (Free Slot)
                               </span>
                             )}
+                            {isLuggageFollower(f) && (
+                              <span className="text-[8px] px-1 py-0.2 bg-amber-600/25 text-amber-300 border border-amber-500/40 rounded font-mono font-semibold">
+                                Rare Chest (Free)
+                              </span>
+                            )}
                           </div>
                           <div className="flex gap-2 text-[10px] text-slate-400 font-mono">
-                            <span>LVL {f.level}</span>
-                            <span>•</span>
-                            <span className="capitalize text-emerald-400 font-bold">{f.archetypeId}</span>
+                            {isLuggageFollower(f) ? (
+                              <>
+                                <span className="text-amber-300">{getLuggageUsedWeight(f).toFixed(1)}/{getLuggageMaxWeight(f)} st</span>
+                                <span>•</span>
+                                <span className="text-amber-400 font-bold">{f.storedGold || 0}g Vault</span>
+                              </>
+                            ) : (
+                              <>
+                                <span>LVL {f.level}</span>
+                                <span>•</span>
+                                <span className="capitalize text-emerald-400 font-bold">{f.archetypeId}</span>
+                              </>
+                            )}
                           </div>
                         </div>
                       </div>
                       <span className="text-[9px] px-2 py-0.5 rounded font-bold font-mono uppercase bg-slate-950 text-slate-400 border border-slate-800">
-                        {f.mode}ing
+                        {isLuggageFollower(f) ? 'Wandering Chest' : `${f.mode}ing`}
                       </span>
                     </div>
                     <div className="flex gap-1.5 border-t border-slate-950 pt-2">
@@ -177,9 +199,16 @@ function DungeonGlancePanelComponent({
                           if (playSound) playSound('click');
                           setGameState(prev => ({ ...prev, activeFollowerIdForInspect: f.id }));
                         }}
-                        className="flex-1 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] uppercase rounded cursor-pointer transition-colors text-center shadow-sm"
+                        className="flex-1 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] uppercase rounded cursor-pointer transition-colors text-center shadow-sm inline-flex items-center justify-center gap-1"
                       >
-                        Inspect & Gear 🛡️
+                        {isLuggageFollower(f) ? (
+                          <>
+                            <LuggageIcon size={13} />
+                            <span>Open Chest &amp; Vault</span>
+                          </>
+                        ) : (
+                          'Inspect & Gear 🛡️'
+                        )}
                       </button>
                     </div>
                   </div>

@@ -325,8 +325,10 @@ export function spawnTownNpcs(
   const unspawnedCats = allCatNames.filter((c) => !activeSpawnedCats.includes(c));
   const catChanceRoll = prng(chunkX, chunkY, 7772);
 
-  // In towns, 65% chance to encounter one of the remaining special cats!
-  if (unspawnedCats.length > 0 && catChanceRoll < 0.65) {
+  // In distant towns, 22% chance (12% in starter Oakhaven 0,0) to encounter a legendary special cat
+  const isStarterChunk = chunkX === 0 && chunkY === 0;
+  const catSpawnThreshold = isStarterChunk ? 0.12 : 0.22;
+  if (unspawnedCats.length > 0 && catChanceRoll < catSpawnThreshold) {
     const catIndex = Math.floor(prng(chunkX, chunkY, 8881) * unspawnedCats.length);
     const chosenCat = unspawnedCats[catIndex];
 

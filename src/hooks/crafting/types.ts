@@ -1,9 +1,9 @@
 import React from "react";
-import { GameState, GameLogMessage } from "../../types";
+import { GameState, AppTabSetter, LogCallback } from "../../types";
 
 export interface CraftingSubEngineProps {
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
-  addLogMessage: (text: string, type?: GameLogMessage["type"]) => void;
-  setActiveTab: (tab: any) => void;
+  addLogMessage: LogCallback;
+  setActiveTab: AppTabSetter;
   gameState: GameState;
 }

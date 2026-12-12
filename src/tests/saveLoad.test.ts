@@ -1,13 +1,43 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { 
   validateSaveData, 
   migrateSaveData, 
   normalizeMaterialStorage, 
   normalizeEquippedItem,
+  getSavedGameSummary,
+  DEFAULT_SAVE_KEY,
   CURRENT_SAVE_VERSION 
 } from '../hooks/useSaveLoad';
 
 describe('12.4 Save File Serialization & Backward Compatibility Suite', () => {
+  const originalWindow = (globalThis as any).window;
+  const originalLocalStorage = (globalThis as any).localStorage;
+
+  afterEach(() => {
+    if (originalWindow === undefined) {
+      delete (globalThis as any).window;
+    } else {
+      (globalThis as any).window = originalWindow;
+    }
+    if (originalLocalStorage === undefined) {
+      delete (globalThis as any).localStorage;
+    } else {
+      (globalThis as any).localStorage = originalLocalStorage;
+    }
+  });
+
+  const installStorageShim = (initial: Record<string, string> = {}) => {
+    const store = new Map<string, string>(Object.entries(initial));
+    const storageMock = {
+      getItem: (key: string) => (store.has(key) ? store.get(key)! : null),
+      setItem: (key: string, val: string) => { store.set(key, val); },
+      removeItem: (key: string) => { store.delete(key); },
+      clear: () => { store.clear(); },
+    };
+    (globalThis as any).window = (globalThis as any).window || {};
+    (globalThis as any).localStorage = storageMock;
+  };
+
   it('serializes game state payload into valid JSON', () => {
     const mockSaveState = {
       version: 'v4.0.3',
@@ -147,5 +177,34 @@ describe('12.4 Save File Serialization & Backward Compatibility Suite', () => {
     expect(migrated.spawnedCats).toEqual(['Jekku']);
     expect(migrated.defeatedEnemiesCount).toEqual({ Rat: 5, Wolf: 2 });
   });
+
+  it('getSavedGameSummary safely returns null when missing, malformed, or invalid and extracts valid summary', () => {
+    installStorageShim();
+    expect(getSavedGameSummary(DEFAULT_SAVE_KEY)).toBeNull();
+
+    installStorageShim({ [DEFAULT_SAVE_KEY]: '{ broken_json' });
+    expect(getSavedGameSummary(DEFAULT_SAVE_KEY)).toBeNull();
+
+    installStorageShim({ [DEFAULT_SAVE_KEY]: JSON.stringify({ playerX: 'bad', playerY: 5 }) });
+    expect(getSavedGameSummary(DEFAULT_SAVE_KEY)).toBeNull();
+
+    installStorageShim({
+      [DEFAULT_SAVE_KEY]: JSON.stringify({
+        timestamp: 1700000000000,
+        playerX: 12,
+        playerY: 14,
+        dungeonDepth: 3,
+        playerStats: { level: 6, turnsPlayed: 145, gold: 420 },
+      }),
+    });
+    expect(getSavedGameSummary(DEFAULT_SAVE_KEY)).toEqual({
+      level: 6,
+      depth: 3,
+      turnsPlayed: 145,
+      gold: 420,
+      timestamp: 1700000000000,
+    });
+  });
 });
+
 

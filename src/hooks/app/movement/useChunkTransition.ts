@@ -5,7 +5,9 @@ import {
   Enemy,
   EnemyType,
   EnemyState,
-  TileType
+  TileType,
+  SoundCallback,
+  LogCallback
 } from '../../../types';
 import {
   LEVEL_WIDTH,
@@ -35,8 +37,8 @@ export function handleChunkBorderCrossing(
   targetX: number,
   targetY: number,
   setGameState: React.Dispatch<React.SetStateAction<GameState>>,
-  playSound: (sound: any) => void,
-  addLogMessage: (text: string, type?: any) => void,
+  playSound: SoundCallback,
+  addLogMessage: LogCallback,
   executeEnemiesTurn: (px: number, py: number) => void
 ): boolean {
   if (!gameState.isOverworld || gameState.caravanTravel?.isTacticalCombat) return false;

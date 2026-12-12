@@ -1,12 +1,12 @@
-import { GameState, EquipmentItem } from '../../../types';
+import { GameState, EquipmentItem, CraftedWeapon, AppTabSetter, SoundCallback } from '../../../types';
 
 export interface TradeModalProps {
   gameState: GameState;
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
-  setActiveTab: (tab: string) => void;
+  setActiveTab: AppTabSetter;
   handleStartCaravanTravel: (x: number, y: number, name: string) => void;
   handleRepairAll: () => void;
-  handleRepairItem: (keyOrId: string, item: any, isEquipped: boolean) => void;
+  handleRepairItem: (keyOrId: string, item: EquipmentItem | CraftedWeapon, isEquipped: boolean) => void;
   handleUpgradeBlacksmith: () => void;
   handleUpgradeApothecary: () => void;
   handleBuyRumor: () => void;
@@ -17,7 +17,7 @@ export interface TradeModalProps {
   handleBuyResource: (type: 'material' | 'potion' | 'catalyst', id: string, price: number) => void;
   handleSellEquipment: (item: EquipmentItem) => void;
   handleSellResource: (type: 'material' | 'catalyst', id: string, baseValue: number) => void;
-  playSound: (soundName: string) => void;
+  playSound: SoundCallback;
 }
 
 export interface CaravanDestination {

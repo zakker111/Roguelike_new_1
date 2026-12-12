@@ -1,13 +1,13 @@
 import React from 'react';
 import { Swords, Sparkles, Skull, Package, Castle, BookOpen, ShoppingBag } from 'lucide-react';
-import { GameState } from '../types';
+import { GameState, AppTab, AppTabSetter, SoundCallback } from '../types';
 
 interface AppNavigationTabsProps {
-  activeTab: string;
-  setActiveTab: (tab: any) => void;
+  activeTab: AppTab;
+  setActiveTab: AppTabSetter;
   activeMobileView: boolean;
   gameState: GameState;
-  playSound: (sound: string) => void;
+  playSound: SoundCallback;
   scrollTabBar: (direction: 'left' | 'right') => void;
 }
 

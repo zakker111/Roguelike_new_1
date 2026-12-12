@@ -14,6 +14,7 @@ import {
 } from '../utils/elemental';
 import { hasLineOfSight } from '../utils/ai';
 import { createNewGameRun } from '../utils/gameStateFactory';
+import { setTestRandomMock } from '../engine/rules/DeterministicRng';
 
 describe('Pillar 2: Elemental Propagation Engine', () => {
   it('correctly determines flammable vs non-flammable tiles', () => {
@@ -57,7 +58,7 @@ describe('Pillar 2: Elemental Propagation Engine', () => {
     let hasSpread = false;
     let hasTurnedToAsh = false;
 
-    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    setTestRandomMock(() => 0.1);
 
     try {
       for (let turn = 0; turn < 6; turn++) {
@@ -80,7 +81,7 @@ describe('Pillar 2: Elemental Propagation Engine', () => {
         if (hasSpread && hasTurnedToAsh) break;
       }
     } finally {
-      randomSpy.mockRestore();
+      setTestRandomMock(null);
     }
 
     expect(hasTurnedToAsh).toBe(true);

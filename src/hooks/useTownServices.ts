@@ -1,11 +1,13 @@
 import React from 'react';
-import { GameState, Follower, Enemy, EnemyState, GameLogMessage } from '../types';
+import { GameState, Follower, Enemy, EnemyState, GameLogMessage, SoundCallback, LogCallback } from '../types';
 import { getStandardFollowerCount } from '../utils/specialCats';
+import { healFollowersOnRest } from '../utils/followerCare';
+import { getRunRngState, setRunRngState, nextRunInt, runChance } from '../engine/rules/DeterministicRng';
 
 interface UseTownServicesOptions {
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
-  addLogMessage: (msg: string, type?: string) => void;
-  playSound: (sound: string) => void;
+  addLogMessage: LogCallback;
+  playSound: SoundCallback;
 }
 
 export function useTownServices({ setGameState, addLogMessage, playSound }: UseTownServicesOptions) {
@@ -158,11 +160,15 @@ export function useTownServices({ setGameState, addLogMessage, playSound }: UseT
         { type: 'cat', text: `A local shepherd swears they saw a mystical legendary cat resting near coordinate ({x}, {y}) in chunk ({cx}, {cy})!` }
       ];
 
-      const randomType = rumorPools[Math.floor(Math.random() * rumorPools.length)];
-      const rx = Math.floor(Math.random() * 16) + 2;
-      const ry = Math.floor(Math.random() * 16) + 2;
-      const rcx = gameState.currentChunkX + (Math.random() > 0.5 ? 1 : -1) * Math.floor(Math.random() * 2);
-      const rcy = gameState.currentChunkY + (Math.random() > 0.5 ? 1 : -1) * Math.floor(Math.random() * 2);
+      if (gameState.rngState !== undefined) {
+        setRunRngState(gameState.rngState);
+      }
+
+      const randomType = rumorPools[nextRunInt(0, rumorPools.length - 1)];
+      const rx = nextRunInt(2, 17);
+      const ry = nextRunInt(2, 17);
+      const rcx = gameState.currentChunkX + (runChance(0.5) ? 1 : -1) * nextRunInt(0, 1);
+      const rcy = gameState.currentChunkY + (runChance(0.5) ? 1 : -1) * nextRunInt(0, 1);
 
       const rumorMsg = randomType.text
         .replace('{x}', rx.toString())
@@ -180,6 +186,7 @@ export function useTownServices({ setGameState, addLogMessage, playSound }: UseT
       return {
         ...gameState,
         purchasedRumors: activeRumors,
+        rngState: getRunRngState(),
         playerStats: {
           ...gameState.playerStats,
           gold: Math.max(0, gameState.playerStats.gold - cost)
@@ -206,25 +213,44 @@ export function useTownServices({ setGameState, addLogMessage, playSound }: UseT
         mp: stats.maxMp  // fully heals MP
       };
 
+      const healedFol = healFollowersOnRest(gameState.followers, gameState.enemies, 1.0);
       playSound('levelUp');
-      addLogMessage(`🛌 You rent a cozy room upstairs, tuck into a warm featherbed, and rest deeply. Your physical exhaustion is fully purged and you feel at your fighting peak! (HP & MP Fully Restored)`, 'loot');
+      addLogMessage(`🛌 You rent a cozy room upstairs, tuck into a warm featherbed, and rest deeply. Your physical exhaustion is fully purged and you feel at your fighting peak! (HP, MP & Companions Fully Restored)`, 'loot');
 
-      const ev = new CustomEvent('spawn-game-effect', {
-        detail: { x: gameState.playerX, y: gameState.playerY, text: `Fully Restored! 💤`, type: 'heal' },
-      });
-      window.dispatchEvent(ev);
+      if (typeof window !== 'undefined') {
+        const ev = new CustomEvent('spawn-game-effect', {
+          detail: { x: gameState.playerX, y: gameState.playerY, text: `Fully Restored! 💤`, type: 'heal' },
+        });
+        window.dispatchEvent(ev);
+      }
 
       return {
         ...gameState,
-        playerStats: nextStats
+        playerStats: nextStats,
+        followers: healedFol.followers,
+        enemies: healedFol.enemies,
       };
     });
   };
 
   const handleHireMercenary = (type: 'novice' | 'veteran' | 'champion' | 'merchant_guard' | 'arto') => {
     setGameState((gameState) => {
+      if (type === 'arto') {
+        const alreadyRecruitedOrSeen =
+          gameState.foundArto ||
+          gameState.spawnedArto ||
+          gameState.followers.some(
+            (f) => f && ((f.name || '').toLowerCase().includes('arto') || f.archetypeId === 'berserker')
+          );
+        if (alreadyRecruitedOrSeen) {
+          playSound('bump');
+          addLogMessage('🗣️ Bartender: "Arto the Iron Breaker is one of a kind — he has already crossed paths with you this journey!"', 'system');
+          return gameState;
+        }
+      }
+
       if (getStandardFollowerCount(gameState.followers) >= 3) {
-        addLogMessage('🗣️ Bartender: "Your party is full! You can only manage up to 3 standard companions. (Special cats do not count toward this limit.)"', 'system');
+        addLogMessage('🗣️ Bartender: "Your party is full! You can only manage up to 3 standard companions. (Special cats and The Luggage do not count toward this limit.)"', 'system');
         return gameState;
       }
 
@@ -366,10 +392,12 @@ export function useTownServices({ setGameState, addLogMessage, playSound }: UseT
       };
 
       playSound('loot');
-      const talkEvent = new CustomEvent('spawn-game-effect', {
-        detail: { x: gameState.playerX, y: gameState.playerY, text: `⚔️ Hired!`, type: 'heal' },
-      });
-      window.dispatchEvent(talkEvent);
+      if (typeof window !== 'undefined') {
+        const talkEvent = new CustomEvent('spawn-game-effect', {
+          detail: { x: gameState.playerX, y: gameState.playerY, text: `⚔️ Hired!`, type: 'heal' },
+        });
+        window.dispatchEvent(talkEvent);
+      }
 
       const nextLogs: GameLogMessage[] = [
         ...gameState.logs,

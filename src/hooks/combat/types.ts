@@ -1,15 +1,15 @@
 import { Dispatch, SetStateAction } from 'react';
-import { GameState, Enemy } from '../../types';
+import { GameState, Enemy, UnlawfulGuardTarget, SoundCallback, LogCallback } from '../../types';
 import { SanctumRelic } from '../../utils/relics';
 
 export interface UsePlayerAttackParams {
   gameState: GameState;
   setGameState: Dispatch<SetStateAction<GameState>>;
-  addLogMessage: (text: string, type?: string) => void;
-  playSound: (soundName: string) => void;
+  addLogMessage: LogCallback;
+  playSound: SoundCallback;
   selectedSpellId: string;
   interactWithFollower: (followerEnemy: Enemy) => void;
-  setUnlawfulGuardTarget: (target: { enemy: Enemy; index: number; pathPoints: any[] } | null) => void;
+  setUnlawfulGuardTarget: (target: UnlawfulGuardTarget | null) => void;
   setActiveRelicDraft: (draft: SanctumRelic[] | null) => void;
   gameConfig: {
     levelUpBonuses: {

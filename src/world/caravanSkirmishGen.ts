@@ -1,5 +1,6 @@
 import { TileType, Enemy, EnemyState, EnemyType, GameState, CaravanEncounter, DungeonProp } from '../types';
 import { calculateWorldThreatTier } from '../utils/worldThreat';
+import { nextRunRandom } from '../engine/rules/DeterministicRng';
 
 export interface CaravanSkirmishResult {
   map: TileType[][];
@@ -44,7 +45,7 @@ export function generateCaravanSkirmishMap(state: GameState, encounter: CaravanE
       }
 
       // Decorative trees and barricades on flanks
-      const rand = Math.random();
+      const rand = nextRunRandom();
       if (rand < 0.08) {
         rowMap.push(TileType.Tree);
       } else if (rand < 0.12) {

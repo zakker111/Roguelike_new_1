@@ -5,6 +5,7 @@
 
 import { TileType } from '../../types';
 import { Room } from './types';
+import { nextRunRandom } from '../../engine/rules/DeterministicRng';
 
 export function carveCorridor(
   map: TileType[][],
@@ -48,7 +49,8 @@ export function connectDungeonRooms(
   width: number,
   height: number,
   rooms: Room[],
-  defaultCorridorWidth: number = 2
+  defaultCorridorWidth: number = 2,
+  rngFloat: () => number = nextRunRandom
 ): void {
   if (rooms.length < 2) return;
 
@@ -63,8 +65,8 @@ export function connectDungeonRooms(
 
   // 2. Add Secondary Loop Connections for Multi-path Dungeon Exploration
   for (let i = 0; i < rooms.length; i++) {
-    if (Math.random() < 0.45 && rooms.length >= 4) {
-      const targetIdx = (i + 2 + Math.floor(Math.random() * (rooms.length - 3))) % rooms.length;
+    if (rngFloat() < 0.45 && rooms.length >= 4) {
+      const targetIdx = (i + 2 + Math.floor(rngFloat() * (rooms.length - 3))) % rooms.length;
       if (targetIdx !== i && targetIdx !== i + 1) {
         const r1 = rooms[i];
         const r2 = rooms[targetIdx];
@@ -76,7 +78,13 @@ export function connectDungeonRooms(
   }
 }
 
-export function placeDungeonDoors(map: TileType[][], width: number, height: number, doorRate: number = 0.22): void {
+export function placeDungeonDoors(
+  map: TileType[][],
+  width: number,
+  height: number,
+  doorRate: number = 0.22,
+  rngFloat: () => number = nextRunRandom
+): void {
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
       if (map[y][x] === TileType.Floor) {
@@ -87,7 +95,7 @@ export function placeDungeonDoors(map: TileType[][], width: number, height: numb
         const horizontalFloor = map[y][x - 1] === TileType.Floor && map[y][x + 1] === TileType.Floor;
 
         if ((horizontalWall && verticalFloor) || (verticalWall && horizontalFloor)) {
-          if (Math.random() < doorRate) {
+          if (rngFloat() < doorRate) {
             map[y][x] = TileType.Door;
           }
         }

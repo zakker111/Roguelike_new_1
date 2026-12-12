@@ -9,6 +9,7 @@ import { applyCombatArchetypeAndChaosScaling } from '../../utils/combatArchetype
 import { getActiveCustomMonsters } from '../../utils/moddingEngine';
 import { EnemyRegistry } from '../../engine/entities/EnemyRegistry';
 import { SpawnTableRegistry } from '../../engine/entities/SpawnTable';
+import { nextRunRandom } from '../../engine/rules/DeterministicRng';
 import { BossTemplate, Room } from './types';
 
 export function getEnemyTemplate(type: EnemyType | string) {
@@ -107,7 +108,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 2.8,
     atkMultiplier: 1.8,
     defBonus: 3,
-    speed: 0.9,
+    speed: 1.1,
     description: 'A terrifying giant skeleton mage channeling dark necrotic energies.'
   },
   {
@@ -118,7 +119,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 3.2,
     atkMultiplier: 2.1,
     defBonus: 3,
-    speed: 1.2,
+    speed: 0.8,
     description: 'A colossal cave beast with unfathomable stamina and brutal physical weight.'
   },
   {
@@ -129,7 +130,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 3.0,
     atkMultiplier: 2.3,
     defBonus: 3,
-    speed: 1.1,
+    speed: 0.85,
     description: 'A heavily plated orc carrying a massive stone hammer that shatters skulls.'
   },
   {
@@ -140,7 +141,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 2.5,
     atkMultiplier: 1.6,
     defBonus: 2,
-    speed: 0.7,
+    speed: 1.35,
     description: 'An infected giant rodent that runs at blistering speeds and bites with toxic fangs.'
   },
   {
@@ -151,7 +152,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 2.7,
     atkMultiplier: 1.9,
     defBonus: 2,
-    speed: 0.8,
+    speed: 1.25,
     description: 'A spectral rogue phantom weaving fires vents, darts, and spikes silently.'
   },
   {
@@ -162,7 +163,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 3.0,
     atkMultiplier: 2.0,
     defBonus: 3,
-    speed: 0.8,
+    speed: 1.25,
     description: 'The ancient sovereign of the crypts. He moves with dark velocity and siphons player vitality.'
   },
   {
@@ -173,7 +174,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 3.4,
     atkMultiplier: 1.5,
     defBonus: 4,
-    speed: 1.3,
+    speed: 0.75,
     description: 'A titanic, pulsating gelatinous mass that digests weapon armor and splits on heavy impacts.'
   },
   {
@@ -184,7 +185,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 2.6,
     atkMultiplier: 1.9,
     defBonus: 2,
-    speed: 0.8,
+    speed: 1.2,
     description: 'A colossal multi-legged weaver that spews paralyzing web traps and injects necrotoxins.'
   },
   {
@@ -206,7 +207,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 3.3,
     atkMultiplier: 1.8,
     defBonus: 5,
-    speed: 1.2,
+    speed: 0.85,
     description: 'A fallen, obsidian-plated guardian wielding a cursed broadsword and utilizing unbreakable iron guards.'
   },
   {
@@ -217,7 +218,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 3.8,
     atkMultiplier: 2.6,
     defBonus: 5,
-    speed: 1.1,
+    speed: 1.15,
     description: 'An ancient volcanic dragon of legendary power. Its scales are harder than steel and its breath incinerates stone.'
   },
   {
@@ -228,7 +229,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 2.4,
     atkMultiplier: 1.7,
     defBonus: 3,
-    speed: 0.9,
+    speed: 1.15,
     description: 'A weeping translucent apparition that drifts through solid barriers, phasing through standard armor.'
   },
   {
@@ -250,7 +251,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 3.0,
     atkMultiplier: 2.1,
     defBonus: 3,
-    speed: 0.9,
+    speed: 1.1,
     description: 'The Finnish goddess of death and sweet decay. Haunts graves and casts lethal curses.'
   },
   {
@@ -272,7 +273,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 3.8,
     atkMultiplier: 2.7,
     defBonus: 5,
-    speed: 0.8,
+    speed: 1.2,
     description: 'The shape-shifting, blizzard-weaving ruler of the Northlands in Finnish mythology.'
   },
   {
@@ -294,7 +295,7 @@ export const BOSS_TEMPLATES: BossTemplate[] = [
     hpMultiplier: 4.0,
     atkMultiplier: 2.8,
     defBonus: 6,
-    speed: 0.9,
+    speed: 1.15,
     description: 'A subterranean dragon slumbering beneath the volcanic caldera. Searing magma flows in its veins.'
   },
   {
@@ -377,18 +378,19 @@ export function spawnDungeonBoss(
   stairsY: number,
   globalThreatFactor: number,
   chaosScore: number = 0,
-  playerStats?: { level: number; str: number; dex: number; int: number; cha: number; lck: number }
+  playerStats?: { level: number; str: number; dex: number; int: number; cha: number; lck: number },
+  rngFloat: () => number = nextRunRandom
 ): Enemy | null {
-  const hasBoss = (depth === 1 && Math.random() < 0.35) || 
-                  (depth >= 2 && depth < 6 && (depth % 2 === 0 || Math.random() < 0.65)) ||
-                  (depth >= 6 && depth < 10 && (depth % 2 === 0 || Math.random() < 0.75)) ||
+  const hasBoss = (depth === 1 && rngFloat() < 0.35) || 
+                  (depth >= 2 && depth < 6 && (depth % 2 === 0 || rngFloat() < 0.65)) ||
+                  (depth >= 6 && depth < 10 && (depth % 2 === 0 || rngFloat() < 0.75)) ||
                   (depth === 10);
 
   if (!hasBoss || rooms.length < 2) return null;
 
   const lastRoom = rooms[rooms.length - 1];
   
-  let bossTemplate = BOSS_TEMPLATES[Math.floor(Math.random() * BOSS_TEMPLATES.length)];
+  let bossTemplate = BOSS_TEMPLATES[Math.floor(rngFloat() * BOSS_TEMPLATES.length)];
   if (depth === 10) {
     bossTemplate = {
       name: 'Surtur the Magma Arch-demon',
@@ -424,7 +426,7 @@ export function spawnDungeonBoss(
     const bossDef = Math.floor(template.baseDef + (depth / 2) + bossTemplate.defBonus);
 
     const bossEnemyRaw: Enemy = {
-      id: `boss_${depth}_${Date.now()}`,
+      id: `boss_${depth}_${bx}_${by}`,
       x: bx,
       y: by,
       type: bossTemplate.type,
@@ -456,7 +458,8 @@ export function spawnDungeonBoss(
       bossEnemyRaw,
       chaosScore,
       playerStats || undefined,
-      depth
+      depth,
+      { nextFloat: rngFloat }
     );
   }
 
@@ -472,25 +475,28 @@ export function spawnDungeonStandardEnemies(
   existingEnemies: Enemy[],
   globalThreatFactor: number,
   chaosScore: number = 0,
-  playerStats?: { level: number; str: number; dex: number; int: number; cha: number; lck: number }
+  playerStats?: { level: number; str: number; dex: number; int: number; cha: number; lck: number },
+  rngFloat: () => number = nextRunRandom,
+  map?: TileType[][]
 ): Enemy[] {
   const enemies: Enemy[] = [...existingEnemies];
   let enemyId = 0;
   const roomsForChests = rooms.length > 1 ? rooms.slice(1) : rooms;
 
   roomsForChests.forEach((room) => {
-    const spawnCount = Math.floor(Math.random() * 2) + 1 + (depth > 4 ? 1 : 0);
+    const spawnCount = Math.floor(rngFloat() * 2) + 1 + (depth > 4 ? 1 : 0);
     for (let sc = 0; sc < spawnCount; sc++) {
-      const ex = room.x + Math.floor(Math.random() * (room.w - 2)) + 1;
-      const ey = room.y + Math.floor(Math.random() * (room.h - 2)) + 1;
+      const ex = room.x + Math.floor(rngFloat() * Math.max(1, room.w - 2)) + 1;
+      const ey = room.y + Math.floor(rngFloat() * Math.max(1, room.h - 2)) + 1;
 
       const onStairs = (ex === stairsX && ey === stairsY);
       const onChest = chests.some(c => c.x === ex && c.y === ey);
       const duplicated = enemies.some(e => e.x === ex && e.y === ey);
+      const isWalkableSpot = !map || map[ey]?.[ex] === TileType.Floor;
 
-      if (!onStairs && !onChest && !duplicated) {
+      if (!onStairs && !onChest && !duplicated && isWalkableSpot) {
         // Data-driven enemy generation via SpawnTableRegistry
-        const rolledType = (SpawnTableRegistry.rollEnemy('dungeon_standard', depth) || EnemyType.Rat) as EnemyType;
+        const rolledType = (SpawnTableRegistry.rollEnemy('dungeon_standard', depth, 1, rngFloat) || EnemyType.Rat) as EnemyType;
         const type = rolledType;
 
         const template = getEnemyTemplate(type);
@@ -504,7 +510,7 @@ export function spawnDungeonStandardEnemies(
         let color = template.color;
 
         const isEarlyGameDungeon = depth <= 2;
-        const isElite = !isEarlyGameDungeon && Math.random() < (0.08 + (globalThreatFactor - 1) * 0.08);
+        const isElite = !isEarlyGameDungeon && rngFloat() < (0.08 + (globalThreatFactor - 1) * 0.08);
 
         let difficultyTier: 'easy' | 'standard' | 'tough' | 'apex' = 'standard';
         if (depth === 1) {
@@ -518,7 +524,7 @@ export function spawnDungeonStandardEnemies(
         if (isElite) {
           difficultyTier = 'tough';
           const perks = ['Noxious', 'Ignited', 'Regenerative', 'Stonewall', 'Scurrying'];
-          const perk = perks[Math.floor(Math.random() * perks.length)];
+          const perk = perks[Math.floor(rngFloat() * perks.length)];
           name = `★ ${perk} ${name} ★`;
           color = '#ef4444';
           eliteEffect = perk;
@@ -558,7 +564,8 @@ export function spawnDungeonStandardEnemies(
           baseEnemy,
           chaosScore,
           playerStats || undefined,
-          depth
+          depth,
+          { nextFloat: rngFloat }
         );
 
         // Ensure early dungeon depth enemies are killable and do not have absurd defense or overwhelming HP
@@ -593,28 +600,31 @@ export function spawnDungeonCaptivesAndJailers(
   stairsX: number,
   stairsY: number,
   chests: { x: number; y: number }[],
-  enemies: Enemy[]
+  enemies: Enemy[],
+  rngFloat: () => number = nextRunRandom
 ): void {
   let captivesSpawned = 0;
+  let guardSeq = 0;
   rooms.forEach((room) => {
     if (captivesSpawned >= 2) return;
 
-    if (Math.random() < 0.25) {
-      const cx = room.x + Math.floor(Math.random() * (room.w - 2)) + 1;
-      const cy = room.y + Math.floor(Math.random() * (room.h - 2)) + 1;
+    if (rngFloat() < 0.25) {
+      const cx = room.x + Math.floor(rngFloat() * Math.max(1, room.w - 2)) + 1;
+      const cy = room.y + Math.floor(rngFloat() * Math.max(1, room.h - 2)) + 1;
 
       const onStairs = (cx === stairsX && cy === stairsY);
       const onChest = chests.some(c => c.x === cx && c.y === cy);
       const isPlayerSpawn = (cx === playerX && cy === playerY);
       const duplicated = enemies.some(e => e.x === cx && e.y === cy);
+      const isWalkable = map[cy]?.[cx] === TileType.Floor;
 
-      if (!onStairs && !onChest && !isPlayerSpawn && !duplicated) {
+      if (!onStairs && !onChest && !isPlayerSpawn && !duplicated && isWalkable) {
         const names = ["Caged Cleric", "Captive Miner", "Imprisoned Peasant", "Locked-up Merchant", "Trapped Wanderer"];
-        const chosenName = names[Math.floor(Math.random() * names.length)];
+        const chosenName = names[Math.floor(rngFloat() * names.length)];
         const captiveHp = 12 + Math.floor(depth * 2);
 
         enemies.push({
-          id: `captive_${depth}_${Date.now()}_${Math.random()}`,
+          id: `captive_${depth}_${captivesSpawned}_${cx}_${cy}`,
           x: cx,
           y: cy,
           type: 'captive',
@@ -634,7 +644,7 @@ export function spawnDungeonCaptivesAndJailers(
           debuffs: [],
           isCaptive: true,
           isFreed: false
-        } as any);
+        } as Enemy);
 
         const guardDirections = [
           { dx: -1, dy: 0 }, { dx: 1, dy: 0 }, { dx: 0, dy: -1 }, { dx: 0, dy: 1 }
@@ -650,11 +660,11 @@ export function spawnDungeonCaptivesAndJailers(
             const isPlayerSpawnGuard = (gx === playerX && gy === playerY);
             const duplicatedGuard = enemies.some(e => e.x === gx && e.y === gy);
             
-            if (!onStairsGuard && !onChestGuard && !isPlayerSpawnGuard && !duplicatedGuard && map[gy][gx] === TileType.Floor) {
+            if (!onStairsGuard && !onChestGuard && !isPlayerSpawnGuard && !duplicatedGuard && map[gy]?.[gx] === TileType.Floor) {
               const guardType = depth >= 4 ? EnemyType.OrcBrute : EnemyType.Goblin;
               const guardHp = 40 + depth * 12;
               enemies.push({
-                id: `prisoner_guard_${depth}_${Date.now()}_${Math.random()}`,
+                id: `prisoner_guard_${depth}_${guardSeq++}_${gx}_${gy}`,
                 x: gx,
                 y: gy,
                 type: guardType,
@@ -668,11 +678,11 @@ export function spawnDungeonCaptivesAndJailers(
                 color: '#f87171',
                 char: '⚔️',
                 state: EnemyState.Patrolling,
-                isElite: Math.random() < 0.25,
+                isElite: rngFloat() < 0.25,
                 patrolPath: [{ x: gx, y: gy }, { x: cx, y: cy }],
                 patrolIndex: 0,
                 debuffs: []
-              } as any);
+              } as Enemy);
               guardsSpawned++;
             }
           }
@@ -702,7 +712,7 @@ export function spawnFollowersOnLevelLoadByReset(
     .map((q: any) => q.followerId);
 
   const safeFollowers = fList || [];
-  const availableFollowers = safeFollowers.filter(fol => fol && fol.hp > 0 && !activeQuestFollowerIds.includes(fol.id));
+  const availableFollowers = safeFollowers.filter(fol => fol && (fol.hp > 0 || fol.archetypeId === 'luggage' || (fol as any).isLuggage) && !activeQuestFollowerIds.includes(fol.id));
 
   availableFollowers.forEach((fol) => {
     const spots = [
@@ -716,7 +726,9 @@ export function spawnFollowersOnLevelLoadByReset(
     for (const s of spots) {
       const tx = playerX + s.dx;
       const ty = playerY + s.dy;
-      if (tx >= 0 && tx < LEVEL_WIDTH && ty >= 0 && ty < LEVEL_HEIGHT) {
+      const mapH = map?.length || LEVEL_HEIGHT;
+      const mapW = map?.[0]?.length || LEVEL_WIDTH;
+      if (tx >= 0 && tx < mapW && ty >= 0 && ty < mapH) {
         if (map[ty]?.[tx] === TileType.Floor || map[ty]?.[tx] === TileType.Grass || map[ty]?.[tx] === TileType.Path) {
           const occupied = nextEnemies.some(ne => ne.x === tx && ne.y === ty);
           if (!occupied) {
@@ -728,13 +740,20 @@ export function spawnFollowersOnLevelLoadByReset(
       }
     }
 
-    const isCat = fol.archetypeId === 'cat' || fol.char === '🐈' || fol.char === '🐱' || ['Jekku', 'Pulla', 'Alli', 'Leevi'].some((c) => fol.name?.includes(c));
-    const folChar = isCat ? '🐈' : (fol.char || (fol.role === 'Knight' ? '🛡️' : fol.role === 'Mage' ? '🧙' : '🏹'));
-    const folColor = isCat ? (fol.color || '#fb923c') : (fol.color || (fol.role === 'Knight' ? '#60a5fa' : fol.role === 'Mage' ? '#c084fc' : '#facc15'));
-    const folName = isCat ? (fol.name.startsWith('🐈') ? fol.name : `🐈 ${fol.name}`) : (fol.name.startsWith('🛡️') ? fol.name : `🛡️ ${fol.name} (${fol.role || 'Companion'})`);
+    const isLuggage = fol.archetypeId === 'luggage' || Boolean((fol as any).isLuggage) || (fol.name || '').toLowerCase() === 'the luggage';
+    const isCat = !isLuggage && (fol.archetypeId === 'cat' || fol.char === '🐈' || fol.char === '🐱' || ['Jekku', 'Pulla', 'Alli', 'Leevi'].some((c) => fol.name?.includes(c)));
+    const folChar = isLuggage ? '🧳' : isCat ? '🐈' : (fol.char || (fol.role === 'Knight' ? '🛡️' : fol.role === 'Mage' ? '🧙' : '🏹'));
+    const folColor = isLuggage ? (fol.color || '#d97706') : isCat ? (fol.color || '#fb923c') : (fol.color || (fol.role === 'Knight' ? '#60a5fa' : fol.role === 'Mage' ? '#c084fc' : '#facc15'));
+    const folName = isLuggage
+      ? (fol.name || 'The Luggage')
+      : isCat
+      ? (fol.name.startsWith('🐈') ? fol.name : `🐈 ${fol.name}`)
+      : (fol.name.startsWith('🛡️') ? fol.name : `🛡️ ${fol.name} (${fol.role || 'Companion'})`);
 
     let folRange = 1;
-    if (fol.equipment?.weapon?.range && fol.equipment.weapon.range > 1) {
+    if (isLuggage) {
+      folRange = 1;
+    } else if (fol.equipment?.weapon?.range && fol.equipment.weapon.range > 1) {
       folRange = fol.equipment.weapon.range;
     } else if (['Bow', 'Crossbow'].includes(fol.equipment?.weapon?.subType as string)) {
       folRange = 4;
@@ -752,9 +771,9 @@ export function spawnFollowersOnLevelLoadByReset(
       id: `fol_${fol.id}_${Date.now()}`,
       x: spotX,
       y: spotY,
-      type: EnemyType.Goblin,
+      type: isLuggage ? 'TheLuggage' : EnemyType.Goblin,
       name: folName,
-      hp: fol.hp,
+      hp: Math.max(1, fol.hp),
       maxHp: fol.maxHp,
       atk: fol.atk,
       def: fol.def,
@@ -763,8 +782,10 @@ export function spawnFollowersOnLevelLoadByReset(
       char: folChar,
       color: folColor,
       state: EnemyState.Chasing,
-      isElite: true,
+      isElite: !isLuggage,
       isFollower: true,
+      isLuggage,
+      archetypeId: isLuggage ? 'luggage' : fol.archetypeId,
       followerId: fol.id,
       debuffs: [],
       patrolPath: [],

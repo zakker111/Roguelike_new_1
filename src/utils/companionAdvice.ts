@@ -3,12 +3,17 @@ import { getGMPointOfInterestNudge } from './gmNarrator';
 import { calculateWorldThreatTier, getThreatTierInfo } from './worldThreat';
 
 import { isSpecialCat } from './specialCats';
+import { isLuggageFollower } from './luggageCompanion';
 
 /**
  * Generates dynamic, contextual tactical advice from an active companion/follower
  * based on the player's current health, stats, inventory, active weather, world threat, moon phase, and environment.
  */
 export function getCompanionAdvice(gameState: GameState, follower?: Follower | null): string {
+  if (isLuggageFollower(follower)) {
+    return `🧳 The Luggage snaps its mahogany lid shut with an unimpressed *clack* and shuffles its hundred little legs. It possesses zero tactical information.`;
+  }
+
   const name = follower?.name || 'Companion';
 
   // Special Feline Barks

@@ -6,6 +6,7 @@ import { hasTownAtChunk, getDeterministicTownName, MAJOR_OVERWORLD_HUBS } from '
 import { findNearestSafeNpcTile } from '../utils/overworld/overworldCore';
 import { findNearestSafePlayerTile } from '../utils/gameUtils';
 import { syncCaravanState } from '../utils/caravanAndTerritory';
+import { resolveCaravanEncounterOutcome } from '../hooks/useCaravanTravel';
 import caravanEventsData from '../data/caravanEvents.json';
 import caravanBossesData from '../data/caravanBosses.json';
 
@@ -449,5 +450,57 @@ describe('Caravan Encounters & Tactical Escort System', () => {
     expect(skirmish.enemies.length).toBeGreaterThan(0);
     expect(skirmish.enemies.some(e => !e.isFollower && !e.isTownGuard)).toBe(true);
     expect(skirmish.enemies.some(e => e.isFollower)).toBe(true);
+  });
+
+  it('resolveCaravanEncounterOutcome resolves options purely and returns expected sound cues', () => {
+    const pilgrimState: GameState = {
+      ...mockBaseGameState,
+      playerStats: {
+        ...mockBaseGameState.playerStats,
+        hp: 40,
+        mp: 10,
+        exhaustion: 60,
+        gold: 100,
+      },
+      caravanTravel: {
+        active: true,
+        originX: 0,
+        originY: 0,
+        destX: 2,
+        destY: 2,
+        destName: 'Ironforge Stronghold',
+        totalSteps: 4,
+        currentStep: 1,
+        stepsHistory: [],
+        rewardGold: 260,
+        wagonHp: 100,
+        maxWagonHp: 100,
+        currentEncounter: {
+          id: 'enc_pilgrim',
+          type: 'pilgrim',
+          title: 'Wandering Priest',
+          desc: 'A traveling priest offers aid.',
+          resolved: false,
+          options: [
+            { id: 'bless', text: 'Receive blessing', costGold: 50 },
+            { id: 'expensive', text: 'Donate fortune', costGold: 999 },
+          ],
+        },
+      },
+    };
+
+    const insufficient = resolveCaravanEncounterOutcome(pilgrimState, 'expensive');
+    expect(insufficient.sounds).toEqual(['bump']);
+    expect(insufficient.nextState).toBe(pilgrimState);
+
+    const blessed = resolveCaravanEncounterOutcome(pilgrimState, 'bless');
+    expect(blessed.sounds).toContain('heal');
+    expect(blessed.nextState.playerStats.hp).toBe(100);
+    expect(blessed.nextState.playerStats.mp).toBe(50);
+    expect(blessed.nextState.playerStats.exhaustion).toBe(0);
+    expect(blessed.nextState.playerStats.gold).toBe(50);
+    expect(blessed.nextState.caravanTravel?.currentEncounter?.resolved).toBe(true);
+    // Verify original input state remained immutable
+    expect(pilgrimState.playerStats.hp).toBe(40);
   });
 });

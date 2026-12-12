@@ -4,23 +4,25 @@
  */
 
 import React from 'react';
-import { GameState, TileType, NPC, DungeonProp } from '../../types';
+import { GameState, TileType, NPC, DungeonProp, SoundCallback, LogCallback } from '../../types';
 import { LEVEL_WIDTH, LEVEL_HEIGHT } from '../../utils/gameUtils';
 import { hasTownAtChunk, getDeterministicTownName, getOrganicBiome, prng } from '../../utils/overworld';
 import { PoiType } from '../../components/PoiInteractionOverlay';
 import { chunkBackgroundCache } from '../../canvas/chunkBackgroundCache';
 import { invalidateChunkCanvasCache } from '../../components/worldmap/chunkTileRasterizer';
 import { SeasonEngine } from '../../engine/environment/SeasonEngine';
+import { getRunRngState, setRunRngState, nextRunInt, nextRunRandom } from '../../engine/rules/DeterministicRng';
 
 interface UseGKeyInteractionProps {
   gameState: GameState;
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
-  playSound: (sound: any) => void;
-  addLogMessage: (text: string, type?: any) => void;
+  playSound: SoundCallback;
+  addLogMessage: LogCallback;
   descendToDungeonFirstFloor: () => void;
   advanceToNextDepth: () => void;
   climbStairsUpToOverworld: () => void;
   climbToPreviousDepth: () => void;
+  handleOverworldStairsTransition?: (targetX: number, targetY: number, direction: 'up' | 'down') => void;
   setActivePoi: (poi: PoiType | null) => void;
   setIsSleepOpen: (open: boolean) => void;
   interactWithNpc: (npc: NPC) => void;
@@ -37,6 +39,7 @@ export function useGKeyInteraction({
   advanceToNextDepth,
   climbStairsUpToOverworld,
   climbToPreviousDepth,
+  handleOverworldStairsTransition,
   setActivePoi,
   setIsSleepOpen,
   interactWithNpc,
@@ -54,17 +57,32 @@ export function useGKeyInteraction({
       descendToDungeonFirstFloor();
       return;
     }
-    if (currentTile === TileType.StairsDown) {
-      advanceToNextDepth();
-      return;
-    }
-    if (currentTile === TileType.StairsUp) {
-      if (gameState.playerStats.depth === 1) {
-        climbStairsUpToOverworld();
-      } else {
-        climbToPreviousDepth();
+    if (gameState.isOverworld) {
+      if (currentTile === TileType.StairsDown) {
+        if (handleOverworldStairsTransition) {
+          handleOverworldStairsTransition(px, py, 'down');
+        }
+        return;
       }
-      return;
+      if (currentTile === TileType.StairsUp) {
+        if (handleOverworldStairsTransition) {
+          handleOverworldStairsTransition(px, py, 'up');
+        }
+        return;
+      }
+    } else {
+      if (currentTile === TileType.StairsDown) {
+        advanceToNextDepth();
+        return;
+      }
+      if (currentTile === TileType.StairsUp) {
+        if (gameState.playerStats.depth === 1) {
+          climbStairsUpToOverworld();
+        } else {
+          climbToPreviousDepth();
+        }
+        return;
+      }
     }
 
     const adjacentPoints = [
@@ -139,8 +157,13 @@ export function useGKeyInteraction({
           const currentHasTown = hasTownAtChunk(currentCx, currentCy);
           const currentTownName = currentHasTown ? getDeterministicTownName(currentCx, currentCy) : '';
 
-          // Special Guild Signpost check
-          if (currentHasTown && tx >= 41 && tx <= 45 && ty >= 10 && ty <= 12) {
+          // Special Guild Signpost check (sign is always 1 tile SE of the reserved guild house door)
+          const isGuildHouseSign =
+            currentHasTown &&
+            tx > 0 &&
+            ty > 0 &&
+            gameState.map[ty - 1]?.[tx - 1] === TileType.Door;
+          if (isGuildHouseSign) {
             addLogMessage(`🪧 Guild House Sign: "RESERVED REAL ESTATE: This empty property has been secured for the Sunder Merchants Guild. Ready to be purchased! Open your Guild/Safehouse tab to buy it."`, 'craft');
             const signEvent = new CustomEvent('spawn-game-effect', {
               detail: { x: tx, y: ty, text: `🪧 Guild House`, type: 'heal' },
@@ -268,29 +291,33 @@ export function useGKeyInteraction({
             return;
           }
 
+          if (gameState.rngState !== undefined) {
+            setRunRngState(gameState.rngState);
+          }
+
           let gatheredId = 'mat_berry';
           let gatheredName = 'Wild Berries 🍓';
-          let gatheredQty = Math.floor(Math.random() * 3) + 1;
+          let gatheredQty = nextRunInt(1, 3);
           let effectIcon = '🍓';
 
           if (biome === 'tundra') {
             gatheredId = 'mat_frostbloom';
             gatheredName = 'Glacial Frostbloom ❄️🌸';
-            gatheredQty = Math.floor(Math.random() * 2) + 1;
+            gatheredQty = nextRunInt(1, 2);
             effectIcon = '❄️';
           } else if (biome === 'desert') {
             gatheredId = 'mat_sun_aloe';
             gatheredName = 'Sun-Blossom Aloe 🌵🪻';
-            gatheredQty = Math.floor(Math.random() * 2) + 1;
+            gatheredQty = nextRunInt(1, 2);
             effectIcon = '🌵';
           } else if (biome === 'swamp') {
             gatheredId = 'mat_swamp_nightshade';
             gatheredName = 'Bioluminescent Nightshade 🌿✨';
-            gatheredQty = Math.floor(Math.random() * 2) + 1;
+            gatheredQty = nextRunInt(1, 2);
             effectIcon = '🌿';
           } else {
             // Forest biome: roll between Berries, Wild Honeycomb, and Earthy Truffle
-            const roll = Math.random();
+            const roll = nextRunRandom();
             if (roll > 0.70) {
               gatheredId = 'mat_forest_truffle';
               gatheredName = 'Earthy Forest Truffle 🍄';
@@ -304,7 +331,7 @@ export function useGKeyInteraction({
             } else {
               gatheredId = 'mat_berry';
               gatheredName = 'Sweet Wild Berries 🍓';
-              gatheredQty = Math.floor(Math.random() * 3) + 1;
+              gatheredQty = nextRunInt(1, 3);
               effectIcon = '🍓';
             }
           }
@@ -314,6 +341,8 @@ export function useGKeyInteraction({
           if (multiplier > 1.0) {
             gatheredQty = Math.max(1, Math.round(gatheredQty * multiplier));
           }
+
+          const nextRngState = getRunRngState();
 
           setGameState((prev) => {
             const nextMap = prev.map.map(row => [...row]);
@@ -339,7 +368,14 @@ export function useGKeyInteraction({
               };
             }
 
-            return { ...prev, map: nextMap, overworldChunks: nextChunks, dungeonLevels: nextDungeonLevels, inventoryMaterials: nextMats };
+            return {
+              ...prev,
+              map: nextMap,
+              overworldChunks: nextChunks,
+              dungeonLevels: nextDungeonLevels,
+              inventoryMaterials: nextMats,
+              rngState: nextRngState,
+            };
           });
 
           chunkBackgroundCache.invalidate();
@@ -405,9 +441,13 @@ export function useGKeyInteraction({
         (e) => e.isSurrendered && e.hp > 0 && Math.abs(px - e.x) <= 1 && Math.abs(py - e.y) <= 1
       );
       if (adjacentSurrendered) {
-        const bribeGold = Math.floor(Math.random() * 25) + 15;
+        if (gameState.rngState !== undefined) {
+          setRunRngState(gameState.rngState);
+        }
+        const bribeGold = nextRunInt(15, 39);
         const potentialMats = ['mat_tempered_scrap', 'mat_steel_ingot', 'mat_leather_strip', 'mat_herb'];
-        const chosenMat = potentialMats[Math.floor(Math.random() * potentialMats.length)];
+        const chosenMat = potentialMats[nextRunInt(0, potentialMats.length - 1)];
+        const nextRngState = getRunRngState();
 
         setGameState((prev) => {
           const nextEnemies = prev.enemies.filter((e) => e.id !== adjacentSurrendered.id);
@@ -422,6 +462,7 @@ export function useGKeyInteraction({
               gold: prev.playerStats.gold + bribeGold,
             },
             inventoryMaterials: nextMats,
+            rngState: nextRngState,
           };
         });
 

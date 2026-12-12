@@ -68,7 +68,14 @@ export function useGodSovereignActions(
   const handleRevealWholeWorldMap = () => {
     setGameState((prev) => {
       const fullDisc = prev.map.map((row) => row.map(() => true));
-      const visited = new Set<string>(prev.visitedChunks || []);
+      const existingVisited = Array.isArray(prev.visitedChunks)
+        ? prev.visitedChunks
+        : prev.visitedChunks instanceof Set
+          ? Array.from(prev.visitedChunks)
+          : prev.visitedChunks
+            ? Object.keys(prev.visitedChunks)
+            : [];
+      const visited = new Set<string>(existingVisited);
       for (let cx = -25; cx <= 25; cx++) {
         for (let cy = -25; cy <= 25; cy++) {
           visited.add(`${cx},${cy}`);

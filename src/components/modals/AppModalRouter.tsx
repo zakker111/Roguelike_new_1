@@ -3,39 +3,53 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
-import { GameState, Enemy, NPC, EquipmentItem, GlyphScribingResult } from '../../types';
-import { PoiType } from '../PoiInteractionOverlay';
-import { SanctumRelic } from '../../utils/relics';
+import React, { lazy, Suspense } from 'react';
+import {
+  GameState,
+  NPC,
+  EquipmentItem,
+  GlyphScribingResult,
+  CaravanEncounter,
+  OverworldChunk,
+  AppTabSetter,
+  SoundCallback,
+  LogCallback,
+  UnlawfulGuardTarget,
+} from '../../types';
+import type { PoiType } from '../PoiInteractionOverlay';
+import type { SanctumRelic } from '../../utils/relics';
+import type { PoiChoiceEffects, DrunkNpcEffects } from '../../hooks/poi/types';
 import { generateCaravanSkirmishMap } from '../../world/caravanSkirmishGen';
 import { ChunkBackgroundCache } from '../../canvas/chunkBackgroundCache';
 import { performanceMonitor } from '../../utils/performanceMonitor';
-
-// Modals and Overlays
-import HelpOverlay from '../HelpOverlay';
-import GodPanelOverlay from '../GodPanelOverlay';
-import GmPanelOverlay from '../GmPanelOverlay';
-import SleepOverlay from '../SleepOverlay';
-import BestiaryOverlay from '../BestiaryOverlay';
-import FishingMiniGame from '../FishingMiniGame';
-import LockpickingMiniGame from '../LockpickingMiniGame';
-import ScriptoriumMiniGame from '../ScriptoriumMiniGame';
-import PoiInteractionOverlay from '../PoiInteractionOverlay';
-import DrunkInteractionOverlay from '../DrunkInteractionOverlay';
-import TravelerInteractionOverlay from '../TravelerInteractionOverlay';
-import DialogueModal from './DialogueModal';
-import SanctumRelicsDraftOverlay from '../SanctumRelicsDraftOverlay';
-import RecallScrollOverlay from '../RecallScrollOverlay';
-import FollowerInspectOverlay from '../FollowerInspectOverlay';
-import QuestBoardOverlay from '../QuestBoardOverlay';
-import UnlawfulAssaultModal from './UnlawfulAssaultModal';
-import WorldThreatModal from './WorldThreatModal';
-import { WorldMapModal } from '../worldmap/WorldMapModal';
-import { PerformanceHud } from '../PerformanceHud';
-import CaravanActiveOverlay from './CaravanActiveOverlay';
-import AudioSettingsModal from '../AudioSettingsModal';
-import { OutpostQuartermasterModal } from '../outpost/OutpostQuartermasterModal';
 import type { OutpostQuartermasterState } from '../../types/worldEvents';
+
+// Lazy-loaded Modals and Overlays
+const HelpOverlay = lazy(() => import('../HelpOverlay'));
+const GodPanelOverlay = lazy(() => import('../GodPanelOverlay'));
+const GmPanelOverlay = lazy(() => import('../GmPanelOverlay'));
+const SleepOverlay = lazy(() => import('../SleepOverlay'));
+const BestiaryOverlay = lazy(() => import('../BestiaryOverlay'));
+const FishingMiniGame = lazy(() => import('../FishingMiniGame'));
+const LockpickingMiniGame = lazy(() => import('../LockpickingMiniGame'));
+const ScriptoriumMiniGame = lazy(() => import('../ScriptoriumMiniGame'));
+const PoiInteractionOverlay = lazy(() => import('../PoiInteractionOverlay'));
+const DrunkInteractionOverlay = lazy(() => import('../DrunkInteractionOverlay'));
+const TravelerInteractionOverlay = lazy(() => import('../TravelerInteractionOverlay'));
+const DialogueModal = lazy(() => import('./DialogueModal'));
+const SanctumRelicsDraftOverlay = lazy(() => import('../SanctumRelicsDraftOverlay'));
+const RecallScrollOverlay = lazy(() => import('../RecallScrollOverlay'));
+const FollowerInspectOverlay = lazy(() => import('../FollowerInspectOverlay'));
+const QuestBoardOverlay = lazy(() => import('../QuestBoardOverlay'));
+const UnlawfulAssaultModal = lazy(() => import('./UnlawfulAssaultModal'));
+const WorldThreatModal = lazy(() => import('./WorldThreatModal'));
+const WorldMapModal = lazy(() => import('../worldmap/WorldMapModal').then((m) => ({ default: m.WorldMapModal })));
+const PerformanceHud = lazy(() => import('../PerformanceHud').then((m) => ({ default: m.PerformanceHud })));
+const CaravanActiveOverlay = lazy(() => import('./CaravanActiveOverlay'));
+const AudioSettingsModal = lazy(() => import('../AudioSettingsModal'));
+const OutpostQuartermasterModal = lazy(() =>
+  import('../outpost/OutpostQuartermasterModal').then((m) => ({ default: m.OutpostQuartermasterModal }))
+);
 
 export interface AppModalRouterProps {
   // UI Visibilities
@@ -43,7 +57,7 @@ export interface AppModalRouterProps {
   setIsQuartermasterOpen?: (val: boolean) => void;
   activeQuartermaster?: OutpostQuartermasterState | null;
   setActiveQuartermaster?: (val: OutpostQuartermasterState | null) => void;
-  playSound?: (sound: any) => void;
+  playSound?: SoundCallback;
   isPerfHudOpen?: boolean;
   setIsPerfHudOpen?: (val: boolean) => void;
   isHelpOpen: boolean;
@@ -79,8 +93,8 @@ export interface AppModalRouterProps {
   activeDialogueNpc?: NPC | null;
   setActiveDialogueNpc?: (val: NPC | null) => void;
   onOpenNpcTrade?: (npcId: string) => void;
-  unlawfulGuardTarget: { enemy: Enemy; index: number; pathPoints: any[] } | null;
-  setUnlawfulGuardTarget: (val: { enemy: Enemy; index: number; pathPoints: any[] } | null) => void;
+  unlawfulGuardTarget: UnlawfulGuardTarget | null;
+  setUnlawfulGuardTarget: (val: UnlawfulGuardTarget | null) => void;
   activeRelicDraft: SanctumRelic[] | null;
   setActiveRelicDraft: (val: SanctumRelic[] | null) => void;
   activeRecallScroll: EquipmentItem | null;
@@ -95,31 +109,31 @@ export interface AppModalRouterProps {
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
 
   // Action Callbacks
-  addLogMessage: (text: string, type?: string) => void;
+  addLogMessage: LogCallback;
   handleRegenerateCurrentLocation: () => void;
   handleConfirmSleep: (hours: number, hpHealed?: number, mpHealed?: number) => void;
   handleCatchFish: (fishType: string, fishId?: string) => void;
   handleFailFish: () => void;
   handleOpenChest: (index: number, isPerfect: boolean) => void;
   handleConsumeLockpick: () => void;
-  handlePoiChoiceSelected: (poiId: string, choiceId?: string, effects?: any) => void;
-  handleDrunkNpcEffects: (effects: any) => void;
-  handleTravelerTrade: (item?: any) => void;
+  handlePoiChoiceSelected: (poiId: string, choiceId: string, effects: PoiChoiceEffects) => void;
+  handleDrunkNpcEffects: (effects: DrunkNpcEffects) => void;
+  handleTravelerTrade: () => void;
   handleTravelerAttack: (witnessed?: boolean) => void;
-  handleAcceptQuest: (quest: any) => void;
+  handleAcceptQuest: (questId: string) => void;
   handleTurnInQuest: (questId: string) => void;
   handleConfirmUnlawfulAttack: () => void;
-  handleRecallTeleport: (destX: any, destY?: any, destName?: any) => void;
+  handleRecallTeleport: (destX: number, destY: number, destName: string) => void;
   onAttuneWaystone?: (poiId: string) => void;
   onWaystoneFastTravel?: (targetChunkX: number, targetChunkY: number, targetX: number, targetY: number, targetName: string) => void;
   onChallengeGuardian?: (poi: PoiType) => void;
-  handleResolveCaravanEncounterOption?: (choice: any) => void;
+  handleResolveCaravanEncounterOption?: (choiceId: string) => void;
   handleAdvanceCaravanTravel?: () => void;
   handleCompleteCaravanTravel?: () => void;
   handleScriptoriumSuccess?: (result: GlyphScribingResult) => void;
   handleScriptoriumFailure?: () => void;
   onTriggerScriptorium?: (scrollTemplateId?: string) => void;
-  setActiveTab?: (tab: any) => void;
+  setActiveTab?: AppTabSetter;
 }
 
 /**
@@ -205,7 +219,7 @@ export const AppModalRouter: React.FC<AppModalRouterProps> = React.memo((props) 
     setActiveTab,
   } = props;
 
-  const handleDeployTacticalBattle = (encounter: any) => {
+  const handleDeployTacticalBattle = (encounter: CaravanEncounter) => {
     setActiveTab?.('dungeon');
     const skirmish = generateCaravanSkirmishMap(gameState, encounter);
     ChunkBackgroundCache.getInstance().invalidate();
@@ -255,7 +269,7 @@ export const AppModalRouter: React.FC<AppModalRouterProps> = React.memo((props) 
   };
 
   return (
-    <>
+    <Suspense fallback={null}>
       {/* 1. Help & Instructions Overlay */}
       {isHelpOpen && (
         <HelpOverlay onClose={() => setIsHelpOpen(false)} />
@@ -480,8 +494,8 @@ export const AppModalRouter: React.FC<AppModalRouterProps> = React.memo((props) 
           attunedWaystones={gameState.attunedWaystones || []}
           allKnownWaystones={(() => {
             const list: PoiType[] = [];
-            Object.values(gameState.overworldChunks || {}).forEach((chunk: any) => {
-              if (chunk.pois) list.push(...chunk.pois);
+            Object.values(gameState.overworldChunks || {}).forEach((chunk: OverworldChunk) => {
+              if (chunk.pois) list.push(...(chunk.pois as PoiType[]));
             });
             return list;
           })()}
@@ -680,7 +694,7 @@ export const AppModalRouter: React.FC<AppModalRouterProps> = React.memo((props) 
           playSound={playSound}
         />
       )}
-    </>
+    </Suspense>
   );
 });
 

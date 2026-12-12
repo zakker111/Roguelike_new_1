@@ -3,6 +3,7 @@ import { Enemy, EnemyState, EnemyType } from '../types/entities';
 import { triggerSquadMoraleBreakOnLeaderDeath, checkDesperateSurrender } from '../hooks/ai/factionMorale';
 import { SpatialEntityGrid } from '../utils/spatial';
 import { isHostileBetween } from '../factions/FactionMatrix';
+import { setTestRandomMock } from '../engine/rules/DeterministicRng';
 
 describe('Phase E5: Ecosystem Telemetry & Test Verification Suite', () => {
   describe('Phase E5.1: Automated Ecological Simulation Tests', () => {
@@ -196,7 +197,7 @@ describe('Phase E5: Ecosystem Telemetry & Test Verification Suite', () => {
       };
 
       // Mock random to guarantee surrender threshold (< 0.35)
-      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+      setTestRandomMock(() => 0.1);
 
       const result = checkDesperateSurrender(woundedBandit, [woundedBandit]);
       expect(result.didSurrender).toBe(true);
@@ -205,7 +206,7 @@ describe('Phase E5: Ecosystem Telemetry & Test Verification Suite', () => {
       expect(result.droppedLoot).toBeDefined();
       expect(result.droppedLoot?.gold).toBeGreaterThanOrEqual(2);
 
-      randomSpy.mockRestore();
+      setTestRandomMock(null);
     });
   });
 

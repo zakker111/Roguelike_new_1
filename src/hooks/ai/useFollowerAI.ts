@@ -2,7 +2,14 @@ import { Enemy, EnemyState } from '../../types';
 import { LEVEL_WIDTH, LEVEL_HEIGHT } from '../../utils/gameUtils';
 import { getNextStepTowards, hasLineOfSight, isTileWalkableForEntity } from '../../utils/ai';
 import { incrementDefeatedEnemyCount } from '../../utils/bestiary';
+import {
+  isLuggageFollower,
+  LUGGAGE_LOW_HP_RATIO,
+  LUGGAGE_PLAYER_DEFEND_HP_RATIO,
+  LUGGAGE_RECOVER_HP_RATIO,
+} from '../../utils/luggageCompanion';
 import { FollowerAIParams, FollowerActionResult } from './types';
+import { nextRunInt, runChance } from '../../engine/rules/DeterministicRng';
 
 function safeDispatchEffect(detail: any) {
   if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
@@ -50,7 +57,196 @@ export function processFollowerTurn(params: FollowerAIParams): FollowerActionRes
 
   // Check commanded companion mode (follow vs wait/hold ground)
   const linkedFollower = prev.followers?.find((f) => f && (f.id === e.followerId || (Boolean(e.id) && Boolean(f.id) && e.id.includes(f.id))));
-  const isWaitMode = linkedFollower?.mode === 'wait';
+  const isLuggage = isLuggageFollower(e) || isLuggageFollower(linkedFollower);
+  const isWaitMode = !isLuggage && linkedFollower?.mode === 'wait';
+
+  // Dedicated Luggage AI: immortal, flees when low HP, only attacks if player is low HP, sometimes wanders off & returns
+  if (isLuggage) {
+    e.hp = Math.max(1, e.hp);
+    const maxHp = Math.max(1, e.maxHp || 140);
+    const hpRatio = e.hp / maxHp;
+    const playerMaxHp = Math.max(1, prev.playerStats?.maxHp ?? 100);
+    const playerHp = prev.playerStats?.hp ?? playerMaxHp;
+    const playerIsLowHp = playerHp <= Math.max(1, Math.floor(playerMaxHp * LUGGAGE_PLAYER_DEFEND_HP_RATIO));
+    const mapW = prev.map?.[0]?.length || LEVEL_WIDTH;
+    const mapH = prev.map?.length || LEVEL_HEIGHT;
+    const distToPlayer = Math.abs(px - e.x) + Math.abs(py - e.y);
+
+    // Find nearest hostile target
+    let nearestHostile: Enemy | null = null;
+    let minHostileDist = 999;
+    for (let targetIdx = 0; targetIdx < nextEnemies.length; targetIdx++) {
+      if (targetIdx === i) continue;
+      const target = nextEnemies[targetIdx];
+      if (target.hp > 0 && !target.isFollower && (!target.isTownGuard || nextGuardsHostile)) {
+        const d = Math.abs(target.x - e.x) + Math.abs(target.y - e.y);
+        if (d < minHostileDist) {
+          minHostileDist = d;
+          nearestHostile = target;
+        }
+      }
+    }
+
+    if (hpRatio <= LUGGAGE_LOW_HP_RATIO) {
+      e.state = EnemyState.Retreating;
+      e.luggageWanderTurns = 0;
+    } else if (e.state === EnemyState.Retreating && hpRatio >= LUGGAGE_RECOVER_HP_RATIO) {
+      e.state = EnemyState.Chasing;
+      if ((prev.visible[e.y]?.[e.x] ?? false) || (prev.visible[py]?.[px] ?? false)) {
+        staticLogs.push(`🧳✨ [LUGGAGE RECOVERED]: Having caught its breath behind a shrub, The Luggage trots eagerly back to your side!`);
+      }
+    }
+
+    // Regenerate slowly when out of immediate melee or fleeing
+    if (e.hp < maxHp && (!nearestHostile || minHostileDist > 1 || e.state === EnemyState.Retreating)) {
+      e.hp = Math.min(maxHp, e.hp + (e.state === EnemyState.Retreating ? 4 : 2));
+    }
+
+    let attackedWhileProtecting = false;
+    if (e.state !== EnemyState.Retreating && playerIsLowHp && nearestHostile) {
+      e.luggageWanderTurns = 0;
+      const dx = Math.abs(nearestHostile.x - e.x);
+      const dy = Math.abs(nearestHostile.y - e.y);
+      if (dx <= 1 && dy <= 1 && (dx > 0 || dy > 0)) {
+        const luggageDmg = Math.max(4, (e.atk || 18) - Math.floor((nearestHostile.def || 0) * 0.5));
+        const isKilled = applyDamageToEnemy(nearestHostile, luggageDmg);
+        const isVisible = (prev.visible[nearestHostile.y]?.[nearestHostile.x] ?? false) || (prev.visible[e.y]?.[e.x] ?? false);
+        if (isVisible) {
+          staticLogs.push(
+            `🧳💢 [SAPIENT FURY]: Seeing you critically injured, The Luggage unhinges its brass-bound lid and savagely chomps ${nearestHostile.name} for ${luggageDmg} damage!`
+          );
+          playSound('heavy_hit', { x: nearestHostile.x, y: nearestHostile.y, playerX: px, playerY: py });
+          safeDispatchEffect({ x: nearestHostile.x, y: nearestHostile.y, sourceX: e.x, sourceY: e.y, text: `🧳 -${luggageDmg}`, type: 'crit' });
+        }
+        if (isKilled) {
+          if (isVisible) {
+            staticLogs.push(`🧳😋 [CHEST DEVOURED]: The Luggage swallows ${nearestHostile.name} whole and burps a single tarnished button.`);
+          }
+          nextDefeatedCounts = incrementDefeatedEnemyCount(nextDefeatedCounts, nearestHostile.name, nearestHostile.type, !!nearestHostile.isBoss);
+        }
+        attackedWhileProtecting = true;
+      }
+    }
+
+    if (!attackedWhileProtecting) {
+      e.luggageWanderCooldown = Math.max(0, (e.luggageWanderCooldown ?? 18) - 1);
+
+      // Start a whimsical wander-off errand occasionally when calm and player is healthy
+      if (
+        e.state !== EnemyState.Retreating &&
+        !playerIsLowHp &&
+        (e.luggageWanderTurns ?? 0) <= 0 &&
+        (e.luggageWanderCooldown ?? 0) <= 0 &&
+        distToPlayer <= 5 &&
+        !nearestHostile &&
+        runChance(0.045)
+      ) {
+        e.luggageWanderTurns = nextRunInt(5, 8);
+        e.luggageWanderCooldown = 28;
+        if ((prev.visible[e.y]?.[e.x] ?? false) || (prev.visible[py]?.[px] ?? false)) {
+          staticLogs.push(`🧳🐾 [LUGGAGE WANDERS]: The Luggage suddenly snaps its lid indignantly and scurries off on its own mysterious chest business!`);
+        }
+      }
+
+      if (e.state === EnemyState.Retreating && nearestHostile) {
+        const dirX = Math.sign(e.x - nearestHostile.x) || (px > e.x ? 1 : -1);
+        const dirY = Math.sign(e.y - nearestHostile.y) || (py > e.y ? 1 : -1);
+        const fleeCandidates = [
+          { x: e.x + dirX, y: e.y + dirY },
+          { x: e.x + dirX, y: e.y },
+          { x: e.x, y: e.y + dirY },
+        ];
+        for (const cand of fleeCandidates) {
+          if (cand.x >= 0 && cand.x < mapW && cand.y >= 0 && cand.y < mapH && (cand.x !== px || cand.y !== py)) {
+            const isWalkable = isTileWalkableForEntity(prev.map[cand.y]?.[cand.x], { canOpenDoors: true });
+            const isOccupied = updatedEnemiesList.some(o => o.x === cand.x && o.y === cand.y) ||
+                               nextEnemies.some((o, idx) => idx > i && o.x === cand.x && o.y === cand.y);
+            if (isWalkable && !isOccupied) {
+              e.x = cand.x;
+              e.y = cand.y;
+              break;
+            }
+          }
+        }
+      } else if ((e.luggageWanderTurns ?? 0) > 0 && !playerIsLowHp) {
+        e.luggageWanderTurns = (e.luggageWanderTurns ?? 1) - 1;
+        const wanderOffsets = [
+          { dx: 1, dy: 0 }, { dx: -1, dy: 0 }, { dx: 0, dy: 1 }, { dx: 0, dy: -1 },
+          { dx: 1, dy: 1 }, { dx: -1, dy: 1 }, { dx: 1, dy: -1 }, { dx: -1, dy: -1 },
+        ];
+        for (let k = wanderOffsets.length - 1; k > 0; k--) {
+          const swapIdx = nextRunInt(0, k);
+          const tmp = wanderOffsets[k];
+          wanderOffsets[k] = wanderOffsets[swapIdx];
+          wanderOffsets[swapIdx] = tmp;
+        }
+
+        for (const off of wanderOffsets) {
+          const cx = e.x + off.dx;
+          const cy = e.y + off.dy;
+          if (cx >= 1 && cx < mapW - 1 && cy >= 1 && cy < mapH - 1 && (cx !== px || cy !== py)) {
+            const isWalkable = isTileWalkableForEntity(prev.map[cy]?.[cx], { canOpenDoors: false });
+            const isOccupied = updatedEnemiesList.some(o => o.x === cx && o.y === cy) ||
+                               nextEnemies.some((o, idx) => idx > i && o.x === cx && o.y === cy);
+            if (isWalkable && !isOccupied) {
+              e.x = cx;
+              e.y = cy;
+              break;
+            }
+          }
+        }
+
+        if (e.luggageWanderTurns === 0 && ((prev.visible[e.y]?.[e.x] ?? false) || (prev.visible[py]?.[px] ?? false))) {
+          staticLogs.push(`🧳💨 [LUGGAGE RETURNS]: Its mysterious errands complete, The Luggage comes bustling back toward you on dozens of pattering feet!`);
+        }
+      } else if (playerIsLowHp && nearestHostile && minHostileDist <= 8) {
+        const nextStep = getNextStepTowards(e.x, e.y, nearestHostile.x, nearestHostile.y, prev.map, true, updatedEnemiesList);
+        if (nextStep && (nextStep.x !== px || nextStep.y !== py)) {
+          const blocked = updatedEnemiesList.some(o => o.x === nextStep.x && o.y === nextStep.y) ||
+                          nextEnemies.some((o, idx) => idx > i && o.x === nextStep.x && o.y === nextStep.y);
+          if (!blocked && isTileWalkableForEntity(prev.map[nextStep.y]?.[nextStep.x], { canOpenDoors: true })) {
+            e.x = nextStep.x;
+            e.y = nextStep.y;
+          }
+        }
+      } else if (distToPlayer >= 12) {
+        const offsets = [
+          { dx: 0, dy: 1 }, { dx: 1, dy: 0 }, { dx: -1, dy: 0 }, { dx: 0, dy: -1 },
+          { dx: 1, dy: 1 }, { dx: -1, dy: -1 }, { dx: 1, dy: -1 }, { dx: -1, dy: 1 }
+        ];
+        for (const off of offsets) {
+          const cx = px + off.dx;
+          const cy = py + off.dy;
+          if (cx >= 0 && cx < mapW && cy >= 0 && cy < mapH) {
+            const isWalkable = isTileWalkableForEntity(prev.map[cy]?.[cx], { canOpenDoors: true });
+            const isOccupied = updatedEnemiesList.some(other => other.x === cx && other.y === cy) ||
+                               nextEnemies.some((other, idx) => idx > i && other.x === cx && other.y === cy);
+            if (isWalkable && !isOccupied) {
+              e.x = cx;
+              e.y = cy;
+              safeDispatchEffect({ x: cx, y: cy, text: `🧳 Patter-patter!`, type: 'heal' });
+              break;
+            }
+          }
+        }
+      } else if (distToPlayer > 1) {
+        const nextStep = getNextStepTowards(e.x, e.y, px, py, prev.map, true, updatedEnemiesList);
+        if (nextStep && (nextStep.x !== px || nextStep.y !== py)) {
+          const blocked = updatedEnemiesList.some(o => o.x === nextStep.x && o.y === nextStep.y) ||
+                          nextEnemies.some((o, idx) => idx > i && o.x === nextStep.x && o.y === nextStep.y);
+          if (!blocked && isTileWalkableForEntity(prev.map[nextStep.y]?.[nextStep.x], { canOpenDoors: true })) {
+            e.x = nextStep.x;
+            e.y = nextStep.y;
+          }
+        }
+      }
+    }
+
+    return {
+      e,
+      nextDefeatedCounts
+    };
+  }
 
   // Follower health & personality fleeing evaluation
   const hpRatio = e.maxHp > 0 ? e.hp / e.maxHp : 1.0;
@@ -117,7 +313,7 @@ export function processFollowerTurn(params: FollowerAIParams): FollowerActionRes
         }
 
         // Apply critical strike chance to companions based on player Luck
-        const isFolCrit = Math.random() < 0.15;
+        const isFolCrit = runChance(0.15);
         if (isFolCrit) {
           followerDmg = Math.round(followerDmg * 1.5);
         }
@@ -214,7 +410,7 @@ export function processFollowerTurn(params: FollowerAIParams): FollowerActionRes
       targetX = Math.max(0, Math.min(mapW - 1, e.x + (dirX !== 0 ? dirX * 3 : (px > e.x ? 2 : -2))));
       targetY = Math.max(0, Math.min(mapH - 1, e.y + (dirY !== 0 ? dirY * 3 : (py > e.y ? 2 : -2))));
 
-      if (Math.random() < 0.25 && ((prev.visible[e.y]?.[e.x] ?? false) || (prev.visible[py]?.[px] ?? false))) {
+      if (runChance(0.25) && ((prev.visible[e.y]?.[e.x] ?? false) || (prev.visible[py]?.[px] ?? false))) {
         if (isCat) {
           staticLogs.push(`🐾 [COMPANION FLEEING]: ${e.name} hisses in terror and scurries away! (${e.hp}/${e.maxHp} HP)`);
         } else if (isThiefOrRogue) {

@@ -5,8 +5,8 @@
 
 import { TileType, Trap, Chest, Enemy } from '../../types';
 import { GeneratedDungeonLevel, Room } from './types';
-import { generateDungeonRooms, carveUnderworldLavaPools, spawnSubterraneanOreVeins } from './dungeonRooms';
-import { connectDungeonRooms, placeDungeonDoors } from './dungeonCorridors';
+import { carveUnderworldLavaPools, spawnSubterraneanOreVeins } from './dungeonRooms';
+import { placeDungeonDoors } from './dungeonCorridors';
 import { spawnDungeonTraps, spawnDungeonChests } from './dungeonTrapsAndChests';
 import {
   calculateGlobalThreatFactor,
@@ -14,6 +14,86 @@ import {
   spawnDungeonStandardEnemies,
   spawnDungeonCaptivesAndJailers
 } from './dungeonEntities';
+import { DungeonManager } from '../../engine/dungeon/DungeonManager';
+import { DungeonTile, DungeonRoomDefinition } from '../../engine/dungeon/types';
+import { DeterministicRng, forkRunRng } from '../../engine/rules/DeterministicRng';
+
+function mapEngineCellToTileType(cell: DungeonTile): TileType {
+  switch (cell) {
+    case 'floor':
+    case 'corridor':
+    case 'door':
+      return TileType.Floor;
+    case 'stairs_up':
+      return TileType.StairsUp;
+    case 'stairs_down':
+      return TileType.StairsDown;
+    case 'wall':
+    case 'pillar':
+    default:
+      return TileType.Wall;
+  }
+}
+
+function toLegacyRooms(
+  definitions: DungeonRoomDefinition[],
+  map: TileType[][],
+  width: number,
+  height: number,
+  playerX: number,
+  playerY: number,
+  stairsX: number,
+  stairsY: number,
+  rngFloat: () => number
+): Room[] {
+  const rooms: Room[] = [];
+  for (const def of definitions) {
+    const rx = Math.max(1, Math.min(width - 4, def.x));
+    const ry = Math.max(1, Math.min(height - 4, def.y));
+    const rw = Math.max(3, Math.min(width - 1 - rx, def.width));
+    const rh = Math.max(3, Math.min(height - 1 - ry, def.height));
+    const roomType: Room['type'] =
+      def.shape === 'circular' ? 'circular' : def.shape === 'pillared' ? 'pillared' : 'standard';
+    rooms.push({ x: rx, y: ry, w: rw, h: rh, type: roomType });
+  }
+
+  // If generator only emitted entrance/exit bounds (e.g. cellular caverns), sample open cavern chambers
+  if (rooms.length <= 2) {
+    const floorPoints: Array<{ x: number; y: number }> = [];
+    for (let y = 3; y < height - 4; y++) {
+      for (let x = 3; x < width - 4; x++) {
+        if (map[y][x] === TileType.Floor && !(x === playerX && y === playerY) && !(x === stairsX && y === stairsY)) {
+          floorPoints.push({ x, y });
+        }
+      }
+    }
+    const desiredExtra = Math.min(4, Math.floor(floorPoints.length / 40));
+    for (let i = 0; i < desiredExtra && floorPoints.length > 0; i++) {
+      const sample = floorPoints[Math.floor(rngFloat() * floorPoints.length)];
+      const rx = Math.max(1, Math.min(width - 7, sample.x - 2));
+      const ry = Math.max(1, Math.min(height - 7, sample.y - 2));
+      rooms.splice(Math.max(0, rooms.length - 1), 0, {
+        x: rx,
+        y: ry,
+        w: 5,
+        h: 5,
+        type: 'standard',
+      });
+    }
+  }
+
+  if (rooms.length === 0) {
+    rooms.push({
+      x: Math.max(1, Math.min(width - 6, playerX - 2)),
+      y: Math.max(1, Math.min(height - 6, playerY - 2)),
+      w: 5,
+      h: 5,
+      type: 'standard',
+    });
+  }
+
+  return rooms;
+}
 
 export function generateLevel(
   width: number,
@@ -25,64 +105,111 @@ export function generateLevel(
   currentWeapon?: { damage: number; name?: string } | null,
   defeatedEnemiesCount?: { [key: string]: number },
   clearedCampsCount?: number,
-  chaosScore?: number
+  chaosScore?: number,
+  seed?: number,
+  generatorId?: string
 ): GeneratedDungeonLevel {
-  const map: TileType[][] = Array(height)
-    .fill(null)
-    .map(() => Array(width).fill(TileType.Wall));
+  const resolvedSeed =
+    seed !== undefined ? seed : forkRunRng(`dungeon_depth_${depth}_${turnsPlayed}`).getSeed();
+  const levelRng = new DeterministicRng(resolvedSeed);
+  const rngFloat = () => levelRng.nextFloat();
 
-  // 1. Generate Rooms
-  const rooms: Room[] = generateDungeonRooms(map, width, height);
+  const resolvedGeneratorId =
+    generatorId ||
+    (depth % 4 === 2
+      ? 'bsp_dungeon'
+      : depth % 4 === 3
+      ? 'cellular_cave'
+      : 'rooms_and_corridors');
 
-  // 2. Connect Rooms with Wide Corridors & Loops
-  connectDungeonRooms(map, width, height, rooms, 2);
+  // 1. Unified layout generation via headless DungeonManager
+  const layout = DungeonManager.getInstance().generateDungeon({
+    id: resolvedGeneratorId,
+    name: resolvedGeneratorId,
+    width,
+    height,
+    depth,
+    seed: resolvedSeed,
+    minRooms: 6,
+    maxRooms: 12,
+    minRoomSize: 5,
+    maxRoomSize: 10,
+    corridorWidth: 2,
+    roomPadding: 2,
+  });
 
-  // 3. Place Entrance Threshold Doors
-  placeDungeonDoors(map, width, height, 0.22);
+  const map: TileType[][] = Array.from({ length: height }, (_, y) =>
+    Array.from({ length: width }, (_, x) => {
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+        return TileType.Wall;
+      }
+      return mapEngineCellToTileType(layout.grid[y]?.[x] ?? 'wall');
+    })
+  );
 
-  // 4. Place Player in First Room
-  let playerX = Math.floor(rooms[0].x + rooms[0].w / 2);
-  let playerY = Math.floor(rooms[0].y + rooms[0].h / 2);
-  if (map[playerY][playerX] !== TileType.Floor) {
-    for (let dy = -2; dy <= 2; dy++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const tx = playerX + dx;
-        const ty = playerY + dy;
-        if (map[ty] && map[ty][tx] === TileType.Floor) {
-          playerX = tx;
-          playerY = ty;
-          break;
+  // 2. Place Player Spawn & Stairs Up
+  let playerX = Math.max(1, Math.min(width - 2, layout.playerSpawn.x));
+  let playerY = Math.max(1, Math.min(height - 2, layout.playerSpawn.y));
+  if (map[playerY][playerX] === TileType.Wall) {
+    outerUp: for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        if (map[y][x] === TileType.Floor || map[y][x] === TileType.StairsUp) {
+          playerX = x;
+          playerY = y;
+          break outerUp;
         }
       }
     }
   }
   map[playerY][playerX] = TileType.StairsUp;
 
-  // 5. Place Stairs Down in Last Room
-  const lastRoom = rooms[rooms.length - 1];
-  let stairsX = Math.floor(lastRoom.x + lastRoom.w / 2);
-  let stairsY = Math.floor(lastRoom.y + lastRoom.h / 2);
-  if (map[stairsY][stairsX] !== TileType.Floor || (stairsX === playerX && stairsY === playerY)) {
-    for (let dy = -2; dy <= 2; dy++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const tx = stairsX + dx;
-        const ty = stairsY + dy;
-        if (map[ty] && map[ty][tx] === TileType.Floor && !(tx === playerX && ty === playerY)) {
-          stairsX = tx;
-          stairsY = ty;
-          break;
+  // 3. Place Stairs Down distinct from Stairs Up
+  let stairsX = Math.max(1, Math.min(width - 2, layout.stairsDown.x));
+  let stairsY = Math.max(1, Math.min(height - 2, layout.stairsDown.y));
+  if (
+    map[stairsY][stairsX] === TileType.Wall ||
+    (stairsX === playerX && stairsY === playerY)
+  ) {
+    let bestDist = -1;
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        if (map[y][x] === TileType.Floor && !(x === playerX && y === playerY)) {
+          const dist = (x - playerX) ** 2 + (y - playerY) ** 2;
+          if (dist > bestDist) {
+            bestDist = dist;
+            stairsX = x;
+            stairsY = y;
+          }
         }
       }
     }
   }
   map[stairsY][stairsX] = TileType.StairsDown;
 
-  // 6. Place Torches and Cozy Fireplaces
+  // 4. Adapt semantic DungeonManager rooms & add doorway thresholds
+  const rooms = toLegacyRooms(
+    layout.rooms,
+    map,
+    width,
+    height,
+    playerX,
+    playerY,
+    stairsX,
+    stairsY,
+    rngFloat
+  );
+  placeDungeonDoors(map, width, height, 0.22, rngFloat);
+
+  // 5. Place Torches and Cozy Fireplaces on verified floor tiles
   rooms.forEach((room, index) => {
     if ((index === 1 || index === 3 || index === 5) && index < rooms.length - 1) {
       const fx = Math.floor(room.x + room.w / 2);
       const fy = Math.floor(room.y + room.h / 2);
-      if (map[fy] && map[fy][fx] === TileType.Floor && !(fx === playerX && fy === playerY) && !(fx === stairsX && fy === stairsY)) {
+      if (
+        map[fy]?.[fx] === TileType.Floor &&
+        !(fx === playerX && fy === playerY) &&
+        !(fx === stairsX && fy === stairsY)
+      ) {
         map[fy][fx] = TileType.Fireplace;
       }
     }
@@ -93,25 +220,37 @@ export function generateLevel(
       { x: room.x + room.w - 1, y: room.y + room.h - 1 }
     ];
     corners.forEach((pt) => {
-      if (map[pt.y] && map[pt.y][pt.x] === TileType.Floor && !(pt.x === playerX && pt.y === playerY) && !(pt.x === stairsX && pt.y === stairsY)) {
+      if (
+        map[pt.y]?.[pt.x] === TileType.Floor &&
+        !(pt.x === playerX && pt.y === playerY) &&
+        !(pt.x === stairsX && pt.y === stairsY)
+      ) {
         map[pt.y][pt.x] = TileType.Torch;
       }
     });
   });
 
-  // 7. Underworld Lava Pools (depth >= 6)
-  carveUnderworldLavaPools(map, rooms, depth, stairsX, stairsY, playerX, playerY);
+  // 6. Underworld Lava Pools (depth >= 6) & Subterranean Ore Veins
+  carveUnderworldLavaPools(map, rooms, depth, stairsX, stairsY, playerX, playerY, rngFloat);
+  spawnSubterraneanOreVeins(map, rooms, depth, stairsX, stairsY, playerX, playerY, rngFloat);
 
-  // 7b. Subterranean Mineral Veins (Copper & Iron embedded in cave/dungeon walls)
-  spawnSubterraneanOreVeins(map, rooms, depth, stairsX, stairsY, playerX, playerY);
+  // 7. Spawn Traps & Chests deterministically
+  const traps: Trap[] = spawnDungeonTraps(
+    map,
+    width,
+    height,
+    depth,
+    playerX,
+    playerY,
+    stairsX,
+    stairsY,
+    0.08,
+    undefined,
+    rngFloat
+  );
+  const chests: Chest[] = spawnDungeonChests(rooms, depth, stairsX, stairsY, rngFloat, map);
 
-  // 8. Spawn Traps
-  const traps: Trap[] = spawnDungeonTraps(map, width, height, depth, playerX, playerY, stairsX, stairsY, 0.08);
-
-  // 9. Spawn Chests
-  const chests: Chest[] = spawnDungeonChests(rooms, depth, stairsX, stairsY);
-
-  // 10. Threat Calculation and Enemy Spawning
+  // 8. Threat Calculation and Seeded Enemy Spawning
   const globalThreatFactor = calculateGlobalThreatFactor(
     depth,
     turnsPlayed,
@@ -124,7 +263,6 @@ export function generateLevel(
 
   let enemies: Enemy[] = [];
 
-  // Boss
   const boss = spawnDungeonBoss(
     rooms,
     depth,
@@ -134,13 +272,13 @@ export function generateLevel(
     stairsY,
     globalThreatFactor,
     chaosScore || 0,
-    playerStats
+    playerStats,
+    rngFloat
   );
   if (boss) {
     enemies.push(boss);
   }
 
-  // Standard Enemies
   enemies = spawnDungeonStandardEnemies(
     rooms,
     depth,
@@ -150,10 +288,11 @@ export function generateLevel(
     enemies,
     globalThreatFactor,
     chaosScore || 0,
-    playerStats
+    playerStats,
+    rngFloat,
+    map
   );
 
-  // Captives and Jailers
   spawnDungeonCaptivesAndJailers(
     map,
     rooms,
@@ -163,7 +302,8 @@ export function generateLevel(
     stairsX,
     stairsY,
     chests,
-    enemies
+    enemies,
+    rngFloat
   );
 
   return {

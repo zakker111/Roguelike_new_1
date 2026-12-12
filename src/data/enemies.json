@@ -5,7 +5,7 @@
     "baseAtk": 0,
     "baseDef": 0,
     "range": 1,
-    "speed": 0.8,
+    "speed": 1.2,
     "char": "🦌",
     "color": "#fb923c"
   },
@@ -25,7 +25,7 @@
     "baseAtk": 1,
     "baseDef": 0,
     "range": 1,
-    "speed": 0.9,
+    "speed": 1.1,
     "char": "🐐",
     "color": "#e2e8f0"
   },
@@ -45,7 +45,7 @@
     "baseAtk": 7,
     "baseDef": 4,
     "range": 1,
-    "speed": 1.5,
+    "speed": 0.7,
     "char": "T",
     "color": "#10b981",
     "aiRole": "tank"
@@ -67,7 +67,7 @@
     "baseAtk": 6,
     "baseDef": 3,
     "range": 1,
-    "speed": 1.3,
+    "speed": 0.8,
     "char": "O",
     "color": "#ea580c",
     "aiRole": "melee"
@@ -109,7 +109,7 @@
     "baseAtk": 0,
     "baseDef": 2,
     "range": 1,
-    "speed": 0.8,
+    "speed": 1.3,
     "char": "🧚",
     "color": "#facc15",
     "aiRole": "skirmisher_kiting"
@@ -120,7 +120,7 @@
     "baseAtk": 3,
     "baseDef": 5,
     "range": 2,
-    "speed": 0.9,
+    "speed": 1.15,
     "char": "👻",
     "color": "#818cf8",
     "aiRole": "ambusher"
@@ -131,7 +131,7 @@
     "baseAtk": 5,
     "baseDef": 1,
     "range": 1,
-    "speed": 0.8,
+    "speed": 1.25,
     "char": "🧛",
     "color": "#f43f5e",
     "aiRole": "ambusher"
@@ -142,7 +142,7 @@
     "baseAtk": 3,
     "baseDef": 2,
     "range": 1,
-    "speed": 1.2,
+    "speed": 0.8,
     "char": "🧼",
     "color": "#10b981",
     "aiRole": "tank"
@@ -153,7 +153,7 @@
     "baseAtk": 3,
     "baseDef": 1,
     "range": 2,
-    "speed": 0.9,
+    "speed": 1.15,
     "char": "🕷️",
     "color": "#fb923c",
     "aiRole": "skirmisher_kiting"
@@ -164,7 +164,7 @@
     "baseAtk": 4,
     "baseDef": 1,
     "range": 4,
-    "speed": 1.1,
+    "speed": 0.95,
     "char": "🧙",
     "color": "#a855f7",
     "aiRole": "support_healer"
@@ -175,7 +175,7 @@
     "baseAtk": 5,
     "baseDef": 5,
     "range": 1,
-    "speed": 1.2,
+    "speed": 0.8,
     "char": "⛓️",
     "color": "#94a3b8",
     "aiRole": "tank"
@@ -209,7 +209,7 @@
     "baseAtk": 4,
     "baseDef": 1,
     "range": 2,
-    "speed": 0.9,
+    "speed": 1.1,
     "char": "🧜",
     "color": "#06b6d4",
     "aiRole": "flanking",
@@ -237,7 +237,7 @@
     "baseAtk": 15,
     "baseDef": 10,
     "range": 4,
-    "speed": 0.8,
+    "speed": 1.2,
     "char": "🦅",
     "color": "#c084fc",
     "aiRole": "boss",
@@ -264,7 +264,7 @@
     "baseAtk": 8,
     "baseDef": 4,
     "range": 3,
-    "speed": 0.9,
+    "speed": 1.1,
     "char": "💀",
     "color": "#a855f7"
   },
@@ -274,7 +274,7 @@
     "baseAtk": 7,
     "baseDef": 6,
     "range": 1,
-    "speed": 1.2,
+    "speed": 0.8,
     "char": "🪸",
     "color": "#ec4899",
     "aiRole": "tank"
@@ -285,7 +285,7 @@
     "baseAtk": 8,
     "baseDef": 2,
     "range": 3,
-    "speed": 0.9,
+    "speed": 1.15,
     "char": "🧜‍♀️",
     "color": "#38bdf8",
     "aiRole": "skirmisher_kiting"
@@ -317,7 +317,7 @@
     "baseAtk": 9,
     "baseDef": 4,
     "range": 2,
-    "speed": 0.9,
+    "speed": 1.1,
     "char": "🐛",
     "color": "#ea580c",
     "aiRole": "ambusher"
@@ -328,7 +328,7 @@
     "baseAtk": 11,
     "baseDef": 2,
     "range": 1,
-    "speed": 0.8,
+    "speed": 1.25,
     "char": "🔥",
     "color": "#f97316",
     "aiRole": "skirmisher_kiting"
@@ -339,7 +339,7 @@
     "baseAtk": 13,
     "baseDef": 8,
     "range": 1,
-    "speed": 1.3,
+    "speed": 0.75,
     "char": "🗿",
     "color": "#475569",
     "aiRole": "tank"
@@ -350,7 +350,7 @@
     "baseAtk": 18,
     "baseDef": 11,
     "range": 3,
-    "speed": 0.9,
+    "speed": 1.15,
     "char": "🐲",
     "color": "#dc2626"
   },
@@ -360,7 +360,7 @@
     "baseAtk": 8,
     "baseDef": 3,
     "range": 1,
-    "speed": 0.8,
+    "speed": 1.25,
     "char": "🐺",
     "color": "#38bdf8",
     "aiRole": "ambusher"
@@ -371,7 +371,7 @@
     "baseAtk": 11,
     "baseDef": 7,
     "range": 1,
-    "speed": 1.3,
+    "speed": 0.75,
     "char": "🧊",
     "color": "#93c5fd",
     "aiRole": "tank"
@@ -382,7 +382,7 @@
     "baseAtk": 7,
     "baseDef": 2,
     "range": 3,
-    "speed": 0.9,
+    "speed": 1.15,
     "char": "🕷️",
     "color": "#67e8f9",
     "aiRole": "skirmisher_kiting"

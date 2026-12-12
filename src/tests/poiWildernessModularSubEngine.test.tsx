@@ -20,44 +20,48 @@ import { useWaystoneAndGuardian } from '../hooks/poi/useWaystoneAndGuardian';
 import { useTravelerInteractions } from '../hooks/poi/useTravelerInteractions';
 import { usePoiAndWilderness } from '../hooks/usePoiAndWilderness';
 import { PoiType } from '../components/PoiInteractionOverlay';
+import { setTestRandomMock } from '../engine/rules/DeterministicRng';
 
 describe('Modular POI & Wilderness Sub-Engine', () => {
   it('useWildernessSleep peaceful sleep restores HP/MP, advances time, and purges exhaustion', () => {
-    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99);
-    let state = createNewGameRun(12345);
-    state.playerStats.maxHp = 100;
-    state.playerStats.maxMp = 100;
-    state.playerStats.hp = 20;
-    state.playerStats.mp = 10;
-    state.playerStats.exhaustion = 50;
-    const initialTime = state.gameTime;
+    setTestRandomMock(() => 0.99);
+    try {
+      let state = createNewGameRun(12345);
+      state.playerStats.maxHp = 100;
+      state.playerStats.maxMp = 100;
+      state.playerStats.hp = 20;
+      state.playerStats.mp = 10;
+      state.playerStats.exhaustion = 50;
+      const initialTime = state.gameTime;
 
-    const setGameState = vi.fn((updater) => {
-      state = typeof updater === 'function' ? updater(state) : updater;
-    });
-    const playSound = vi.fn();
-    const setIsSleepOpen = vi.fn();
-
-    let hookResult: any;
-    function SleepHarness() {
-      hookResult = useWildernessSleep({
-        setGameState,
-        playSound,
-        setIsSleepOpen,
+      const setGameState = vi.fn((updater) => {
+        state = typeof updater === 'function' ? updater(state) : updater;
       });
-      return null;
+      const playSound = vi.fn();
+      const setIsSleepOpen = vi.fn();
+
+      let hookResult: any;
+      function SleepHarness() {
+        hookResult = useWildernessSleep({
+          setGameState,
+          playSound,
+          setIsSleepOpen,
+        });
+        return null;
+      }
+      renderToString(<SleepHarness />);
+
+      hookResult.handleConfirmSleep(8, 30, 20);
+
+      expect(setIsSleepOpen).toHaveBeenCalledWith(false);
+      expect(setGameState).toHaveBeenCalled();
+      expect(state.playerStats.hp).toBe(50);
+      expect(state.playerStats.mp).toBe(30);
+      expect(state.playerStats.exhaustion).toBe(0);
+      expect(state.gameTime).toBe((initialTime + 8 * 60) % 1440);
+    } finally {
+      setTestRandomMock(null);
     }
-    renderToString(<SleepHarness />);
-
-    hookResult.handleConfirmSleep(8, 30, 20);
-
-    expect(setIsSleepOpen).toHaveBeenCalledWith(false);
-    expect(setGameState).toHaveBeenCalled();
-    expect(state.playerStats.hp).toBe(50);
-    expect(state.playerStats.mp).toBe(30);
-    expect(state.playerStats.exhaustion).toBe(0);
-    expect(state.gameTime).toBe((initialTime + 8 * 60) % 1440);
-    randomSpy.mockRestore();
   });
 
   it('useShrineAndPoiChoices applies stats, unlocks chapters, and awards materials', () => {

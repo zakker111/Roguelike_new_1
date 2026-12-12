@@ -1,5 +1,5 @@
 import React from 'react';
-import { GameState, WeaponBaseType, DungeonLevelState, EquipmentItem } from '../../types';
+import { GameState, WeaponBaseType, DungeonLevelState, EquipmentItem, SoundCallback, LogCallback } from '../../types';
 import { formatGameTime, generateOverworldChunk } from '../../utils/overworld';
 import { computeFOV } from '../../utils/ai';
 import { spawnFollowersOnLevelLoadByReset } from '../../utils/dungeon';
@@ -7,8 +7,8 @@ import { spawnFollowersOnLevelLoadByReset } from '../../utils/dungeon';
 interface UseConsumablesAndCatalystsProps {
   gameState: GameState;
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
-  playSound: (sound: any) => void;
-  addLogMessage: (text: string, type?: any) => void;
+  playSound: SoundCallback;
+  addLogMessage: LogCallback;
   levelWidth: number;
   levelHeight: number;
 }

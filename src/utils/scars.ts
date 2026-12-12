@@ -1,5 +1,6 @@
 import { Scar, PlayerStats } from '../types';
 import scarsJson from '../data/scars.json';
+import { nextRunInt, nextRunRandom } from '../engine/rules/DeterministicRng';
 
 export interface ScarTemplate {
   name: string;
@@ -135,7 +136,7 @@ export function evaluateScarAcquisition(
   if (isLowHp) chance += 0.12;
 
   // Let luck represent some tiny variance
-  if (Math.random() > chance) {
+  if (nextRunRandom() > chance) {
     return null;
   }
 
@@ -168,10 +169,10 @@ export function evaluateScarAcquisition(
     eligibleScars = available; // fallback
   }
 
-  const template = eligibleScars[Math.floor(Math.random() * eligibleScars.length)];
+  const template = eligibleScars[nextRunInt(0, eligibleScars.length - 1)];
 
   const newScar: Scar = {
-    id: `scar_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+    id: `scar_${turn}_${nextRunInt(10000, 99999)}`,
     name: template.name,
     description: template.description,
     icon: template.icon,

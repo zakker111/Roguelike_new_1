@@ -7,3 +7,4 @@ export * from './useGKeyInteraction';
 export * from './usePlayerTurnMovement';
 export * from './useAppModalState';
 export * from './useAppTurnCoordinator';
+export * from './useScriptoriumHandlers';

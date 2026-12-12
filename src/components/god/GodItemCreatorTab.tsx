@@ -5,6 +5,16 @@ import { SCAR_DATABASE } from '../../utils/scars';
 import { SPELL_SCROLLS, getSpellScrollAsEquipmentItem } from '../../utils/spellScrolls';
 import { GodItemSpawner } from './GodItemSpawner';
 import { GodWorldEditor } from './GodWorldEditor';
+import { LuggageIcon } from '../LuggageIcon';
+import {
+  createLuggageAllyEnemy,
+  createLuggageBossEnemy,
+  createLuggageFollower,
+  findNearbyLuggageTile,
+  hasLuggageCompanion,
+  isLuggageBoss,
+  isLuggageFollower,
+} from '../../utils/luggageCompanion';
 
 export const MATERIAL_LABELS: { [key: string]: string } = {
   'mat_iron': 'Iron Alloy Ore',
@@ -123,6 +133,44 @@ export const GodItemCreatorTab: React.FC<GodItemCreatorTabProps> = ({
     }));
     triggerSuccessLog(`Recruited companion: ${newFollower.name}`);
   });
+
+  const handleSpawnAngryLuggage = () => {
+    if (hasLuggageCompanion(gameState.followers)) {
+      triggerSuccessLog('You already own The Luggage companion! (Max 1 per player)');
+      return;
+    }
+    if (gameState.enemies.some((e) => e.hp > 0 && isLuggageBoss(e))) {
+      triggerSuccessLog('Angry Luggage minor boss is already active nearby!');
+      return;
+    }
+    const spot = findNearbyLuggageTile(gameState.playerX, gameState.playerY, gameState.map, gameState.enemies, 1, 5);
+    const tx = spot ? spot.x : Math.max(1, Math.min((gameState.map?.[0]?.length || 20) - 2, gameState.playerX + 1));
+    const ty = spot ? spot.y : gameState.playerY;
+    const boss = createLuggageBossEnemy(tx, ty, gameState.playerStats.level || 1, Math.floor((gameState.chaosScore || 0) / 25));
+    setGameState((prev) => ({
+      ...prev,
+      enemies: [...prev.enemies, boss],
+    }));
+    triggerSuccessLog(`Spawned Angry Luggage minor boss at (${tx}, ${ty})! Subdue it to <= 25% HP to tame it.`);
+  };
+
+  const handleRecruitLuggageDirect = () => {
+    if (hasLuggageCompanion(gameState.followers)) {
+      triggerSuccessLog('The Luggage is already in your retinue!');
+      return;
+    }
+    const luggageFollower = createLuggageFollower();
+    const spot = findNearbyLuggageTile(gameState.playerX, gameState.playerY, gameState.map, gameState.enemies, 1, 3);
+    const tx = spot ? spot.x : Math.max(1, Math.min((gameState.map?.[0]?.length || 20) - 2, gameState.playerX + 1));
+    const ty = spot ? spot.y : gameState.playerY;
+    const ally = createLuggageAllyEnemy(luggageFollower, tx, ty);
+    setGameState((prev) => ({
+      ...prev,
+      followers: [...(prev.followers || []), luggageFollower],
+      enemies: [...prev.enemies.filter((e) => !isLuggageBoss(e)), ally],
+    }));
+    triggerSuccessLog('The Luggage joined your party on hundreds of scurrying legs!');
+  };
 
   const handleSetWeatherBiome = propHandleSetWeatherBiome || ((weather: any, biome?: any) => {
     setGameState(prev => ({
@@ -309,6 +357,24 @@ export const GodItemCreatorTab: React.FC<GodItemCreatorTabProps> = ({
               <span className="font-bold text-[10px]">Summon Shadow Thief</span>
               <span className="text-[8px] text-slate-500 font-mono">60 HP | 13 ATK | 2 DEF</span>
             </button>
+
+            <button
+              onClick={handleSpawnAngryLuggage}
+              className="p-3 bg-rose-950/25 hover:bg-rose-900/40 border border-rose-800/70 text-rose-300 rounded-lg flex flex-col items-center justify-center gap-1 text-center cursor-pointer transition-all"
+            >
+              <LuggageIcon size={24} variant="angry" />
+              <span className="font-bold text-[10px]">Trigger Angry Luggage</span>
+              <span className="text-[8px] text-slate-400 font-mono">Minor Boss Event (Subdue &le;25%)</span>
+            </button>
+
+            <button
+              onClick={handleRecruitLuggageDirect}
+              className="p-3 bg-amber-950/25 hover:bg-amber-900/40 border border-amber-700/70 text-amber-300 rounded-lg flex flex-col items-center justify-center gap-1 text-center cursor-pointer transition-all"
+            >
+              <LuggageIcon size={24} variant="companion" />
+              <span className="font-bold text-[10px]">Summon The Luggage</span>
+              <span className="text-[8px] text-slate-400 font-mono">Free Slot | 10 st + &infin; Gold</span>
+            </button>
           </div>
 
           {/* Active followers count indicator */}
@@ -319,7 +385,7 @@ export const GodItemCreatorTab: React.FC<GodItemCreatorTabProps> = ({
                 gameState.followers.map((f, idx) => (
                   <div key={`${f.id}_${idx}`} className="p-1 px-2.5 bg-slate-950/60 border border-slate-850 rounded text-[9.5px] text-slate-400 flex items-center justify-between font-mono">
                     <span className="text-slate-200 font-bold flex items-center gap-1.5">
-                      <span>{f.char}</span>
+                      <span>{isLuggageFollower(f) ? <LuggageIcon size={14} /> : f.char}</span>
                       <span className="truncate max-w-[120px]">{f.name}</span>
                       <span className="capitalize text-[8px] px-1 bg-slate-900 border border-slate-800 rounded ml-1 text-blue-400 font-bold">{f.archetypeId}</span>
                     </span>

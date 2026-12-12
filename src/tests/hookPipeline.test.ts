@@ -7,7 +7,11 @@ import { HookPipeline } from '../events/pipeline/HookPipeline';
 import { executeDamagePipeline } from '../events/pipeline/pipelines/damagePipeline';
 import { executeMovementPipeline } from '../events/pipeline/pipelines/movementPipeline';
 import { executeLootPipeline } from '../events/pipeline/pipelines/lootPipeline';
+import { executeSpellPipeline } from '../events/pipeline/pipelines/spellPipeline';
 import { hookRegistry } from '../events/registry/HookRegistry';
+import { generateCombatLoot } from '../hooks/combat/combatLoot';
+import { createNewGameRun } from '../utils/gameStateFactory';
+import { Enemy, EnemyState, EnemyType } from '../types';
 
 describe('HookPipeline & Action Mutators', () => {
   it('executes middleware in priority order and modifies context', () => {
@@ -90,15 +94,88 @@ describe('HookPipeline & Action Mutators', () => {
       terrainType: 'grass',
     });
     expect(normalStep.staminaCost).toBe(1);
+
+    const unregister = hookRegistry.registerMovementHook({
+      id: 'mod_frozen_mire',
+      priority: 50,
+      handler: (ctx, next) => {
+        if (ctx.terrainType === 'snow') {
+          ctx.blocked = true;
+          ctx.blockReason = 'Deep drift blocks your path.';
+        }
+        next();
+      },
+    });
+
+    const blockedStep = executeMovementPipeline({ terrainType: 'snow' });
+    expect(blockedStep.blocked).toBe(true);
+    expect(blockedStep.blockReason).toBe('Deep drift blocks your path.');
+    unregister();
   });
 
-  it('multiplies loot and gold through loot pipeline', () => {
+  it('multiplies loot and gold through loot pipeline and combat loot generator', () => {
     const lootRes = executeLootPipeline({
       baseGold: 50,
       luckScore: 14, // 4 points above 10 = +20% gold
     });
 
     expect(lootRes.finalGold).toBe(60);
+
+    const unregister = hookRegistry.registerLootHook({
+      id: 'relic_midas_touch',
+      priority: 100,
+      handler: (ctx, next) => {
+        ctx.goldMultiplier *= 3;
+        next();
+      },
+    });
+
+    const state = createNewGameRun(4242);
+    const dummyEnemy: Enemy = {
+      id: 'goblin_loot_test',
+      name: 'Scavenger Goblin',
+      char: 'g',
+      color: '#eab308',
+      type: EnemyType.Goblin,
+      hp: 0,
+      maxHp: 12,
+      atk: 2,
+      def: 1,
+      range: 1,
+      speed: 1,
+      isElite: false,
+      patrolPath: [],
+      patrolIndex: 0,
+      state: EnemyState.Patrolling,
+      debuffs: [],
+      x: 10,
+      y: 10,
+    };
+
+    const combatLoot = generateCombatLoot(state, dummyEnemy, {});
+    expect(combatLoot.newLootPile.gold).toBeGreaterThanOrEqual(21); // min baseGold (7) * 3
+    unregister();
+  });
+
+  it('modifies mana costs and prevents silenced casts through spell pipeline', () => {
+    const normalSpell = executeSpellPipeline({ baseManaCost: 20, manaCostMultiplier: 0.5 });
+    expect(normalSpell.finalManaCost).toBe(10);
+    expect(normalSpell.prevented).toBe(false);
+
+    const unregister = hookRegistry.registerSpellHook({
+      id: 'debuff_silence_ward',
+      priority: 100,
+      handler: (ctx, next) => {
+        ctx.prevented = true;
+        ctx.preventReason = 'Silenced by antimagic ward!';
+        next();
+      },
+    });
+
+    const silenced = executeSpellPipeline({ baseManaCost: 20 });
+    expect(silenced.prevented).toBe(true);
+    expect(silenced.preventReason).toBe('Silenced by antimagic ward!');
+    unregister();
   });
 
   it('allows dynamic registration of custom relic mod hooks via HookRegistry', () => {

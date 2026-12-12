@@ -1,6 +1,7 @@
 import { TileType, GameState, EquipmentItem, WeaponBaseType, getMoonPhase, LEVEL_WIDTH, LEVEL_HEIGHT } from '../types';
 import { formatGameTime } from './overworld/overworldCore';
 import gameConfig from '../data/gameConfig.json';
+import { nextRunInt, nextRunRandom, runChance } from '../engine/rules/DeterministicRng';
 
 export { LEVEL_WIDTH, LEVEL_HEIGHT };
 
@@ -175,21 +176,21 @@ export function generateRandomAmulet(): EquipmentItem {
     { name: "Fey-Feather Charm", primary: "cha", secondary: "lck", color: "#f472b6" },
   ];
   
-  const tmpl = amuletTemplates[Math.floor(Math.random() * amuletTemplates.length)];
-  const isDouble = Math.random() < 0.35; // 35% chance to have two stat bonuses!
+  const tmpl = amuletTemplates[nextRunInt(0, amuletTemplates.length - 1)];
+  const isDouble = runChance(0.35); // 35% chance to have two stat bonuses!
   
-  const pVal = Math.floor(Math.random() * 5) + 1; // +1 to +5
+  const pVal = nextRunInt(1, 5); // +1 to +5
   const bonuses: { [key: string]: number } = { [tmpl.primary]: pVal };
   
   if (isDouble && tmpl.secondary) {
-    const sVal = Math.floor(Math.random() * Math.min(4, pVal)) + 1; // +1 to max +4 or primary val
+    const sVal = nextRunInt(1, Math.min(4, pVal)); // +1 to max +4 or primary val
     bonuses[tmpl.secondary] = sVal;
   }
   
   const bonusesText = Object.entries(bonuses).map(([stat, val]) => `+${val} ${stat.toUpperCase()}`).join(', ');
   
   return {
-    id: `amulet_${Date.now()}_${Math.random()}`,
+    id: `amulet_${Date.now()}_${nextRunInt(1000, 9999)}`,
     name: `${tmpl.name} of Power`,
     type: 'armor',
     subType: 'Amulet',
@@ -224,7 +225,7 @@ export function generateRandomLootGear(isBoss: boolean, isDragon: boolean, enemy
 
   if (isBoss) {
     color = '#f43f5e';
-    value = Math.floor(Math.random() * 100) + 200;
+    value = nextRunInt(200, 299);
     description = 'An ancient heirloom retrieved from a vanquished dungeon overlord. It pulses with intense magical force.';
     
     // Select specific legendary item
@@ -272,7 +273,7 @@ export function generateRandomLootGear(isBoss: boolean, isDragon: boolean, enemy
       ];
     }
 
-    const item = bossPool[Math.floor(Math.random() * bossPool.length)];
+    const item = bossPool[nextRunInt(0, bossPool.length - 1)];
     name = item.name;
     type = item.type;
     subType = item.subType;
@@ -283,7 +284,7 @@ export function generateRandomLootGear(isBoss: boolean, isDragon: boolean, enemy
     critChance = 0.20;
   } else if (isDragon) {
     color = '#f43f5e';
-    value = Math.floor(Math.random() * 50) + 100;
+    value = nextRunInt(100, 149);
     description = 'A legendary armament forged from raw dragon scales and core volcanic essence.';
     
     const dragonPool = [
@@ -293,7 +294,7 @@ export function generateRandomLootGear(isBoss: boolean, isDragon: boolean, enemy
       { name: "Crest of the Dragon Lord", type: 'armor' as const, subType: 'Helmet', defense: 5, damage: 0, range: 1 }
     ];
 
-    const item = dragonPool[Math.floor(Math.random() * dragonPool.length)];
+    const item = dragonPool[nextRunInt(0, dragonPool.length - 1)];
     name = item.name;
     type = item.type;
     subType = item.subType;
@@ -303,12 +304,12 @@ export function generateRandomLootGear(isBoss: boolean, isDragon: boolean, enemy
     critChance = 0.20;
   } else {
     // Regular enemy drop or standard chest gear!
-    const roll = Math.random();
+    const roll = nextRunRandom();
     if (roll < 0.05) {
       return generateRandomAmulet();
     }
 
-    const rarityRoll = Math.random();
+    const rarityRoll = nextRunRandom();
     let rarityName = "Common";
     let prefix = "";
     let statBoost = 0;
@@ -320,8 +321,8 @@ export function generateRandomLootGear(isBoss: boolean, isDragon: boolean, enemy
     if (rarityRoll < 0.005) {
       rarityName = "Legendary";
       const prefixes = ["Sky-Splitter's", "Oakhaven Relic", "God-Forge's", "Timeless", "Devastating", "Cursed", "Astral", "Apocalypse"];
-      prefix = prefixes[Math.floor(Math.random() * prefixes.length)] + " ";
-      statBoost = Math.floor(Math.random() * 5) + 7;
+      prefix = prefixes[nextRunInt(0, prefixes.length - 1)] + " ";
+      statBoost = nextRunInt(7, 11);
       critBoost = 0.15;
       colorVal = '#f97316';
       rarityDesc = 'A peerless, legendary artifact of incomprehensible power. Its presence causes the ground to hum.';
@@ -329,8 +330,8 @@ export function generateRandomLootGear(isBoss: boolean, isDragon: boolean, enemy
     } else if (rarityRoll < 0.03) {
       rarityName = "Epic";
       const prefixes = ["Champion's", "Shadow-infused", "Demonic", "Pristine", "Mythic", "Sovereign", "Abyssal", "Warlord's"];
-      prefix = prefixes[Math.floor(Math.random() * prefixes.length)] + " ";
-      statBoost = Math.floor(Math.random() * 3) + 4;
+      prefix = prefixes[nextRunInt(0, prefixes.length - 1)] + " ";
+      statBoost = nextRunInt(4, 6);
       critBoost = 0.10;
       colorVal = '#a855f7';
       rarityDesc = 'An exceptionally rare, epic piece of masterwork equipment, carrying strong ambient magical energy.';
@@ -338,8 +339,8 @@ export function generateRandomLootGear(isBoss: boolean, isDragon: boolean, enemy
     } else if (rarityRoll < 0.13) {
       rarityName = "Rare";
       const prefixes = ["Exquisite", "Gilded", "Honed", "Reinforced", "Engraved", "Heavy", "Balanced"];
-      prefix = prefixes[Math.floor(Math.random() * prefixes.length)] + " ";
-      statBoost = Math.floor(Math.random() * 2) + 2;
+      prefix = prefixes[nextRunInt(0, prefixes.length - 1)] + " ";
+      statBoost = nextRunInt(2, 3);
       critBoost = 0.05;
       colorVal = '#38bdf8';
       rarityDesc = 'A highly sought-after rare item crafted with superior precision and fine materials.';
@@ -347,7 +348,7 @@ export function generateRandomLootGear(isBoss: boolean, isDragon: boolean, enemy
     } else if (rarityRoll < 0.35) {
       rarityName = "Uncommon";
       const prefixes = ["Sturdy", "Sharp", "Polished", "Reliable", "Hardened", "Vanguard's", "Soldier's"];
-      prefix = prefixes[Math.floor(Math.random() * prefixes.length)] + " ";
+      prefix = prefixes[nextRunInt(0, prefixes.length - 1)] + " ";
       statBoost = 1;
       critBoost = 0.02;
       colorVal = '#34d399';
@@ -356,7 +357,7 @@ export function generateRandomLootGear(isBoss: boolean, isDragon: boolean, enemy
     } else {
       rarityName = "Common";
       const prefixes = ["Worn", "Rusted", "Standard", "Novice", "Simple", "Common"];
-      prefix = prefixes[Math.floor(Math.random() * prefixes.length)] + " ";
+      prefix = prefixes[nextRunInt(0, prefixes.length - 1)] + " ";
       statBoost = 0;
       critBoost = 0;
       colorVal = '#a1a1aa';
@@ -364,7 +365,7 @@ export function generateRandomLootGear(isBoss: boolean, isDragon: boolean, enemy
       priceMultiplier = 1;
     }
 
-    const isWeapon = Math.random() < 0.45;
+    const isWeapon = runChance(0.45);
     if (isWeapon) {
       type = 'weapon';
       color = colorVal;
@@ -383,13 +384,13 @@ export function generateRandomLootGear(isBoss: boolean, isDragon: boolean, enemy
         { subType: WeaponBaseType.Warhammer, names: ["Dreadnought Warhammer", "Titan Smasher"], range: 1, damage: 13 }
       ];
 
-      const wTmpl = weaponTypes[Math.floor(Math.random() * weaponTypes.length)];
+      const wTmpl = weaponTypes[nextRunInt(0, weaponTypes.length - 1)];
       subType = wTmpl.subType;
-      name = prefix + wTmpl.names[Math.floor(Math.random() * wTmpl.names.length)];
-      damage = wTmpl.damage + Math.floor(Math.random() * 3) + statBoost;
+      name = prefix + wTmpl.names[nextRunInt(0, wTmpl.names.length - 1)];
+      damage = wTmpl.damage + nextRunInt(0, 2) + statBoost;
       range = wTmpl.range;
       critChance = (wTmpl.critChance || 0.10) + critBoost;
-      value = Math.floor((Math.random() * 15 + 15) * priceMultiplier);
+      value = Math.floor((nextRunRandom() * 15 + 15) * priceMultiplier);
     } else {
       type = 'armor';
       color = colorVal;
@@ -404,16 +405,16 @@ export function generateRandomLootGear(isBoss: boolean, isDragon: boolean, enemy
         { subType: 'Shield', names: ["Kite Guard Shield", "Iron Round Shield", "Bronze Buckler"], baseDef: 3 }
       ];
 
-      const aTmpl = armorTypes[Math.floor(Math.random() * armorTypes.length)];
+      const aTmpl = armorTypes[nextRunInt(0, armorTypes.length - 1)];
       subType = aTmpl.subType;
-      name = prefix + aTmpl.names[Math.floor(Math.random() * aTmpl.names.length)];
-      defense = aTmpl.baseDef + Math.floor(Math.random() * 2) + statBoost;
-      value = Math.floor((Math.random() * 10 + 12) * priceMultiplier);
+      name = prefix + aTmpl.names[nextRunInt(0, aTmpl.names.length - 1)];
+      defense = aTmpl.baseDef + nextRunInt(0, 1) + statBoost;
+      value = Math.floor((nextRunRandom() * 10 + 12) * priceMultiplier);
     }
   }
 
   return {
-    id: `drop_${Date.now()}_${Math.random()}`,
+    id: `drop_${Date.now()}_${nextRunInt(1000, 9999)}`,
     name,
     type,
     subType: subType as any,

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, lazy, Suspense } from 'react';
 import {
   X,
   Minus,
@@ -21,6 +21,7 @@ import {
   Cpu,
   Truck,
   Users,
+  UserPlus,
   Flame
 } from 'lucide-react';
 import { GameState } from '../types';
@@ -28,36 +29,64 @@ import { playSound } from '../utils/audio';
 import { performanceMonitor } from '../utils/performanceMonitor';
 import { useGodPanelState, DESIGNER_LEGEND } from '../hooks/god/useGodPanelState';
 import townTemplates from '../data/townTemplates.json';
+import { GodHouseDesigner, PALETTE_TILES } from './god/GodHouseDesigner';
 
-import { GodEntitySpawner } from './god/GodEntitySpawner';
-import { GodCaravanManager } from './god/GodCaravanManager';
-import { GodCaravanExpeditionTab } from './god/GodCaravanExpeditionTab';
-import { GodFactionDirectorTab } from './god/GodFactionDirectorTab';
-import { GodElementalSandboxTab } from './god/GodElementalSandboxTab';
-import { GodWeatherScarEditor } from './god/GodWeatherScarEditor';
-import { GodTeleportWarpPanel } from './god/GodTeleportWarpPanel';
-import { GodStorytellerPanel } from './god/GodStorytellerPanel';
-import { GodHouseDesigner } from './god/GodHouseDesigner';
-import { GodNpcRoutePlanner } from './god/GodNpcRoutePlanner';
-import { GodStructureCarver } from './god/GodStructureCarver';
-import { GodCheatsTab } from './god/GodCheatsTab';
-import { GodSmoketestTab } from './god/GodSmoketestTab';
-import { GodBestiaryTab } from './god/GodBestiaryTab';
-import { GodJSONDataTab } from './god/GodJSONDataTab';
-import { GodArenaTab } from './god/GodArenaTab';
-import { GodReplayTab } from './god/GodReplayTab';
-import { GodItemCreatorTab } from './god/GodItemCreatorTab';
-import { GodAdminEditorTab } from './god/GodAdminEditorTab';
-import { GodDungeonEditor } from './god/GodDungeonEditor';
-import { GodModdingTab } from './god/GodModdingTab';
-import { GodMinigamesTab } from './god/GodMinigamesTab';
-import { TilesetTesterTab } from './god/TilesetTesterTab';
-import { GodCatalogLiveTuner } from './god/GodCatalogLiveTuner';
-import { GodEventInspectorTab } from './god/GodEventInspectorTab';
-import { GodVisualsStudioTab } from './god/GodVisualsStudioTab';
-import { GodAudioSoundboardTab } from './god/GodAudioSoundboardTab';
-import { GodEngineSubsystemsTab } from './god/GodEngineSubsystemsTab';
-import { PALETTE_TILES } from './god/GodHouseDesigner';
+const GodEntitySpawner = lazy(() => import('./god/GodEntitySpawner').then((m) => ({ default: m.GodEntitySpawner })));
+const GodCaravanManager = lazy(() => import('./god/GodCaravanManager').then((m) => ({ default: m.GodCaravanManager })));
+const GodCaravanExpeditionTab = lazy(() =>
+  import('./god/GodCaravanExpeditionTab').then((m) => ({ default: m.GodCaravanExpeditionTab }))
+);
+const GodFactionDirectorTab = lazy(() =>
+  import('./god/GodFactionDirectorTab').then((m) => ({ default: m.GodFactionDirectorTab }))
+);
+const GodElementalSandboxTab = lazy(() =>
+  import('./god/GodElementalSandboxTab').then((m) => ({ default: m.GodElementalSandboxTab }))
+);
+const GodWeatherScarEditor = lazy(() =>
+  import('./god/GodWeatherScarEditor').then((m) => ({ default: m.GodWeatherScarEditor }))
+);
+const GodTeleportWarpPanel = lazy(() =>
+  import('./god/GodTeleportWarpPanel').then((m) => ({ default: m.GodTeleportWarpPanel }))
+);
+const GodStorytellerPanel = lazy(() =>
+  import('./god/GodStorytellerPanel').then((m) => ({ default: m.GodStorytellerPanel }))
+);
+const GodNpcRoutePlanner = lazy(() =>
+  import('./god/GodNpcRoutePlanner').then((m) => ({ default: m.GodNpcRoutePlanner }))
+);
+const GodStructureCarver = lazy(() =>
+  import('./god/GodStructureCarver').then((m) => ({ default: m.GodStructureCarver }))
+);
+const GodCheatsTab = lazy(() => import('./god/GodCheatsTab').then((m) => ({ default: m.GodCheatsTab })));
+const GodSmoketestTab = lazy(() => import('./god/GodSmoketestTab').then((m) => ({ default: m.GodSmoketestTab })));
+const GodBestiaryTab = lazy(() => import('./god/GodBestiaryTab').then((m) => ({ default: m.GodBestiaryTab })));
+const GodJSONDataTab = lazy(() => import('./god/GodJSONDataTab').then((m) => ({ default: m.GodJSONDataTab })));
+const GodArenaTab = lazy(() => import('./god/GodArenaTab').then((m) => ({ default: m.GodArenaTab })));
+const GodReplayTab = lazy(() => import('./god/GodReplayTab').then((m) => ({ default: m.GodReplayTab })));
+const GodItemCreatorTab = lazy(() => import('./god/GodItemCreatorTab').then((m) => ({ default: m.GodItemCreatorTab })));
+const GodAdminEditorTab = lazy(() => import('./god/GodAdminEditorTab').then((m) => ({ default: m.GodAdminEditorTab })));
+const GodDungeonEditor = lazy(() => import('./god/GodDungeonEditor').then((m) => ({ default: m.GodDungeonEditor })));
+const GodModdingTab = lazy(() => import('./god/GodModdingTab').then((m) => ({ default: m.GodModdingTab })));
+const GodMinigamesTab = lazy(() => import('./god/GodMinigamesTab').then((m) => ({ default: m.GodMinigamesTab })));
+const TilesetTesterTab = lazy(() => import('./god/TilesetTesterTab').then((m) => ({ default: m.TilesetTesterTab })));
+const GodCatalogLiveTuner = lazy(() =>
+  import('./god/GodCatalogLiveTuner').then((m) => ({ default: m.GodCatalogLiveTuner }))
+);
+const GodEventInspectorTab = lazy(() =>
+  import('./god/GodEventInspectorTab').then((m) => ({ default: m.GodEventInspectorTab }))
+);
+const GodVisualsStudioTab = lazy(() =>
+  import('./god/GodVisualsStudioTab').then((m) => ({ default: m.GodVisualsStudioTab }))
+);
+const GodAudioSoundboardTab = lazy(() =>
+  import('./god/GodAudioSoundboardTab').then((m) => ({ default: m.GodAudioSoundboardTab }))
+);
+const GodEngineSubsystemsTab = lazy(() =>
+  import('./god/GodEngineSubsystemsTab').then((m) => ({ default: m.GodEngineSubsystemsTab }))
+);
+const GodFollowerSpawnerTab = lazy(() =>
+  import('./god/GodFollowerSpawnerTab').then((m) => ({ default: m.GodFollowerSpawnerTab }))
+);
 
 export { DESIGNER_LEGEND, PALETTE_TILES };
 
@@ -472,7 +501,8 @@ function GodPanelOverlayComponent({
             { id: 'audio_soundboard', label: 'Audio Lab', icon: Volume2, color: 'text-sky-400' },
             { id: 'elemental', label: 'Elemental Lab', icon: Flame, color: 'text-orange-400' },
             { id: 'factions', label: 'Faction Matrix', icon: Users, color: 'text-indigo-400' },
-            { id: 'caravans', label: 'Caravan Routes', icon: Truck, color: 'text-emerald-400' }
+            { id: 'caravans', label: 'Caravan Routes', icon: Truck, color: 'text-emerald-400' },
+            { id: 'followers', label: 'Followers', icon: UserPlus, color: 'text-amber-400' }
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -498,6 +528,7 @@ function GodPanelOverlayComponent({
 
         {/* Scrollable Tab Views */}
         <div className="p-6 overflow-y-auto space-y-6 flex-1 bg-slate-900/50">
+          <Suspense fallback={<div className="text-xs font-mono text-slate-400 p-4">Loading God module...</div>}>
           {/* Reusable Engine Subsystems & Live Validator Lab */}
           {activeTab === 'engine_subsystems' && (
             <GodEngineSubsystemsTab
@@ -875,6 +906,17 @@ function GodPanelOverlayComponent({
               addLogMessage={addLogMessage}
             />
           )}
+
+          {/* Dev Follower & Special Companion Spawner */}
+          {activeTab === 'followers' && (
+            <GodFollowerSpawnerTab
+              gameState={gameState}
+              setGameState={setGameState}
+              triggerSuccessLog={triggerSuccessLog}
+              addLogMessage={addLogMessage}
+            />
+          )}
+          </Suspense>
         </div>
 
         {/* Footer */}

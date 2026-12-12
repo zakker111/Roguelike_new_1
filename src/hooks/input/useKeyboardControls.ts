@@ -4,7 +4,9 @@
  */
 
 import { useEffect, useRef, Dispatch, SetStateAction, MutableRefObject } from 'react';
-import { GameState, TileType } from '../../types';
+import { GameState, TileType, NPC, EquipmentItem, AppTab, AppTabSetter, LogCallback, UnlawfulGuardTarget } from '../../types';
+import { PoiType } from '../../components/PoiInteractionOverlay';
+import { SanctumRelic } from '../../utils/relics';
 import { hybridGraphicsEngine } from '../../canvas/HybridGraphicsEngine';
 import { performanceMonitor } from '../../utils/performanceMonitor';
 
@@ -24,20 +26,20 @@ export interface UseKeyboardControlsParams {
   setActiveScriptoriumScrollTemplateId?: Dispatch<SetStateAction<string | null>>;
   activeLockpickingChestIndex?: number | null;
   setActiveLockpickingChestIndex?: Dispatch<SetStateAction<number | null>>;
-  unlawfulGuardTarget?: any;
-  setUnlawfulGuardTarget?: Dispatch<SetStateAction<any>>;
-  activePoi?: any;
-  setActivePoi?: Dispatch<SetStateAction<any>>;
-  activeDrunkNpc?: any;
-  setActiveDrunkNpc?: Dispatch<SetStateAction<any>>;
-  activeTravelerNpc?: any;
-  setActiveTravelerNpc?: Dispatch<SetStateAction<any>>;
-  activeRelicDraft?: any;
-  setActiveRelicDraft?: Dispatch<SetStateAction<any>>;
-  activeRecallScroll?: boolean;
-  setActiveRecallScroll?: Dispatch<SetStateAction<boolean>>;
-  activeTargetedScroll?: any;
-  setActiveTargetedScroll?: Dispatch<SetStateAction<any>>;
+  unlawfulGuardTarget?: UnlawfulGuardTarget | null;
+  setUnlawfulGuardTarget?: Dispatch<SetStateAction<UnlawfulGuardTarget | null>>;
+  activePoi?: PoiType | null;
+  setActivePoi?: Dispatch<SetStateAction<PoiType | null>>;
+  activeDrunkNpc?: NPC | null;
+  setActiveDrunkNpc?: Dispatch<SetStateAction<NPC | null>>;
+  activeTravelerNpc?: NPC | null;
+  setActiveTravelerNpc?: Dispatch<SetStateAction<NPC | null>>;
+  activeRelicDraft?: SanctumRelic[] | null;
+  setActiveRelicDraft?: Dispatch<SetStateAction<SanctumRelic[] | null>>;
+  activeRecallScroll?: EquipmentItem | null;
+  setActiveRecallScroll?: Dispatch<SetStateAction<EquipmentItem | null>>;
+  activeTargetedScroll?: EquipmentItem | null;
+  setActiveTargetedScroll?: Dispatch<SetStateAction<EquipmentItem | null>>;
   isHelpOpen: boolean;
   setIsHelpOpen: Dispatch<SetStateAction<boolean>>;
   isGodPanelOpen: boolean;
@@ -58,18 +60,19 @@ export interface UseKeyboardControlsParams {
   setIsWorldMapOpen?: Dispatch<SetStateAction<boolean>>;
   isPerfHudOpen?: boolean;
   setIsPerfHudOpen?: Dispatch<SetStateAction<boolean>>;
-  activeTab: 'dungeon' | 'forge' | 'chaos' | 'inventory' | 'market' | 'guild' | 'bestiary' | 'chronicles';
-  setActiveTab: Dispatch<SetStateAction<'dungeon' | 'forge' | 'chaos' | 'inventory' | 'market' | 'guild' | 'bestiary' | 'chronicles'>>;
-  activeDialogueNpc?: any;
-  setActiveDialogueNpc?: Dispatch<SetStateAction<any>>;
+  activeTab: AppTab;
+  setActiveTab: AppTabSetter;
+  activeDialogueNpc?: NPC | null;
+  setActiveDialogueNpc?: Dispatch<SetStateAction<NPC | null>>;
   handleBraceDefense: () => void;
   climbStairsUpToOverworld: () => void;
   climbToPreviousDepth: () => void;
   advanceToNextDepth: () => void;
   descendToDungeonFirstFloor: () => void;
+  handleOverworldStairsTransition?: (targetX: number, targetY: number, direction: 'up' | 'down') => void;
   handleGKeyInteract: () => void;
   makeMove: (dx: number, dy: number) => void;
-  addLogMessage: (text: string, type?: string) => void;
+  addLogMessage: LogCallback;
 }
 
 export function useKeyboardControls({
@@ -131,6 +134,7 @@ export function useKeyboardControls({
   climbToPreviousDepth,
   advanceToNextDepth,
   descendToDungeonFirstFloor,
+  handleOverworldStairsTransition,
   handleGKeyInteract,
   makeMove,
   addLogMessage,
@@ -252,7 +256,7 @@ export function useKeyboardControls({
       }
 
       if (activeRecallScroll) {
-        if (setActiveRecallScroll) setActiveRecallScroll(false);
+        if (setActiveRecallScroll) setActiveRecallScroll(null);
         hadModalOpen = true;
       }
 
@@ -450,7 +454,17 @@ export function useKeyboardControls({
         (() => {
           const px = currentGS.playerX;
           const py = currentGS.playerY;
-          const currentTile = currentGS.map[py][px];
+          const currentTile = currentGS.map?.[py]?.[px];
+          if (currentGS.isOverworld) {
+            if (currentTile === TileType.StairsUp) {
+              if (handleOverworldStairsTransition) {
+                handleOverworldStairsTransition(px, py, 'up');
+              }
+            } else {
+              addLogMessage('🪜 You need to stand on Stairs Up (<) to climb to the upper floor.', 'system');
+            }
+            return;
+          }
           if (currentTile === TileType.StairsUp) {
             if (currentGS.playerStats.depth === 1) {
               climbStairsUpToOverworld();
@@ -467,7 +481,19 @@ export function useKeyboardControls({
         (() => {
           const px = currentGS.playerX;
           const py = currentGS.playerY;
-          const currentTile = currentGS.map[py][px];
+          const currentTile = currentGS.map?.[py]?.[px];
+          if (currentGS.isOverworld) {
+            if (currentTile === TileType.StairsDown) {
+              if (handleOverworldStairsTransition) {
+                handleOverworldStairsTransition(px, py, 'down');
+              }
+            } else if (currentTile === TileType.DungeonEntrance) {
+              descendToDungeonFirstFloor();
+            } else {
+              addLogMessage('🪜 You need to stand on Stairs Down (>) or Dungeon Entrance to descend.', 'system');
+            }
+            return;
+          }
           if (currentTile === TileType.StairsDown) {
             advanceToNextDepth();
           } else if (currentTile === TileType.DungeonEntrance) {

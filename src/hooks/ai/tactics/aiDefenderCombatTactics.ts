@@ -8,6 +8,7 @@ import { hasLineOfSight } from '../../../utils/ai';
 import { isHostileBetween } from '../../../factions/FactionMatrix';
 import { triggerSquadMoraleBreakOnLeaderDeath } from '../factionMorale';
 import { AITacticContext, AITacticResult, safeDispatchEffect } from './types';
+import { runChance } from '../../../engine/rules/DeterministicRng';
 
 /**
  * AI Strategy: Defender Combat & Caravan Interception.
@@ -40,7 +41,7 @@ export function executeDefenderCombatTactics(ctx: AITacticContext): AITacticResu
     const inWagonRange =
       atkRange === 1 ? wDistX <= 1 && wDistY <= 1 : wDistX <= atkRange && wDistY <= atkRange;
 
-    if (inWagonRange && Math.random() < 0.6) {
+    if (inWagonRange && runChance(0.6)) {
       const rawWagonDmg = Math.max(5, Math.round(e.atk * 0.85));
       const currentWagonHp = nextCaravanTravel.wagonHp ?? 100;
       const updatedWagonHp = Math.max(0, currentWagonHp - rawWagonDmg);
@@ -96,7 +97,8 @@ export function executeDefenderCombatTactics(ctx: AITacticContext): AITacticResu
 
     // 2a. Check followers and friendly town guards within reach
     for (const defender of localCandidates) {
-      if ((defender.isFollower || (defender.isTownGuard && !nextGuardsHostile)) && defender.hp > 0) {
+      const isFleeingLuggage = (defender.isLuggage || defender.archetypeId === 'luggage') && defender.state === 'Retreating';
+      if ((defender.isFollower || (defender.isTownGuard && !nextGuardsHostile)) && defender.hp > 0 && !isFleeingLuggage) {
         const fDistX = Math.abs(defender.x - e.x);
         const fDistY = Math.abs(defender.y - e.y);
         const inAtkRange =
@@ -151,11 +153,11 @@ export function executeDefenderCombatTactics(ctx: AITacticContext): AITacticResu
       const isDefenderWounded = targetDefender.hp < targetDefender.maxHp * 0.5;
 
       if (distToDefender < distToPlayer) {
-        shouldAttackDefender = Math.random() < 0.75;
+        shouldAttackDefender = runChance(0.75);
       } else if (isDefenderWounded) {
-        shouldAttackDefender = Math.random() < 0.65;
+        shouldAttackDefender = runChance(0.65);
       } else {
-        shouldAttackDefender = Math.random() < 0.5;
+        shouldAttackDefender = runChance(0.5);
       }
     }
   }

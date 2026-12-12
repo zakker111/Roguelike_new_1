@@ -143,6 +143,7 @@ This document serves as the authoritative structural map and development ruleset
 - `src/canvas/meleeVfxEngine.ts`: Directional melee slash arcs, impact ripples, and fading ground combat decals.
 - `src/canvas/combatVfxEngine.ts`: Unified Combat VFX orchestrator for projectiles, melee slashes, impact bursts, and floating combat text.
 - `src/canvas/entityLayerRenderer.ts`: Renders player, monsters, town guards, animals, paperdoll gear, decals, and projectiles.
+- `src/canvas/luggageSpriteRenderer.ts`: Procedural animated Sapient Pearwood mahogany chest sprite with scuttling bare legs, brass locks, and lid teeth for The Luggage minor boss & companion.
 - `src/canvas/weatherLightingRenderer.ts` / `src/canvas/lightingEngine.ts`: Dynamic 2D lighting, day/night cycles, torches, lanterns, and fog of war.
 - `src/canvas/weatherInteractivityRenderer.ts`: Weather ground effects (puddles, splashes, snow crust accumulations).
 - `src/canvas/waterShimmerRenderer.ts`: Sine-wave specular ripples, wave foam lines, and crystalline glints for water tiles.
@@ -165,15 +166,7 @@ This document serves as the authoritative structural map and development ruleset
 
 ---
 
-### 5. `/src/context/` — State Management Contexts
-- `src/context/WorldContext.tsx`: Manages overworld/dungeon map state, dynamic tiles, structures, chunks, and weather.
-- `src/context/PlayerContext.tsx`: Manages player location, level, XP, inventory, equipment, stats, and gold.
-- `src/context/CombatContext.tsx`: Manages active enemies, turn timers, targeting, combat logs, and floaters.
-- `src/context/index.ts`: Context barrel export.
-
----
-
-### 6. `/src/hooks/` — Modular Game Logic & Hooks
+### 5. `/src/hooks/` — Modular Game Logic & Hooks
 - `src/hooks/useGameLoop.ts`: Central tick loop, turn progression, enemy AI processing, and status effect decay.
 - `src/hooks/usePlayerMovement.ts`: Movement handling, wall collisions, door opening, and tile interaction triggers.
 - `src/hooks/usePlayerAttack.ts` / `src/hooks/useCombatEngine.ts`: Melee/ranged attacks, damage calculations, crits, and mutations.
@@ -227,9 +220,9 @@ This document serves as the authoritative structural map and development ruleset
   - `useAutoplayAgent.ts`: Autonomous playtesting agent for simulated gameplay runs.
   - `useDungeonStairsAndTransitions.ts`: Multi-depth stair climbs and overworld-dungeon transitions.
   - `useTownInteractions.ts`: Town doors, resting, and resource harvesting.
-  - `useCombatAndSpells.ts`: Attack dispatch, spellcasting, and scroll execution.
   - `useConsumablesAndCatalysts.ts`: Consumables, catalyst infusions, and quick healing.
   - `useShopAndTradeHandlers.ts`: Merchant shops, caravan routes, and item transactions.
+  - `useScriptoriumHandlers.ts`: Arcane Scriptorium modal trigger, masterwork scroll inscription, and glyph fizzle handling.
 - `src/hooks/index.ts`: Hooks barrel export.
 
 ---
@@ -309,6 +302,9 @@ This document serves as the authoritative structural map and development ruleset
 - `src/utils/worldmap/worldMapPngExporter.ts`: Realm 40% scale offscreen canvas rasterizer and PNG exporter.
 - `src/utils/catalogLiveTuner.ts`: Reactive live data catalog tuning engine for real-time balancing of weapons, bestiary monsters, spells, and global balance constants with JSON profile export/import.
 - `src/utils/performanceMonitor.ts`: Real-time performance monitor and telemetry collector tracking frame times, FPS, active audio voices, spatial entity distributions, and chunk memory footprint.
+- `src/utils/luggageCompanion.ts`: Modular sub-engine for The Luggage minor-boss event (`Angry Luggage`), subjugation recruitment, uniqueness, `10.0 st` weight-limited gear storage, infinite `storedGold` vault, and companion entity factories.
+- `src/utils/followerCare.ts`: Companion care sub-engine handling STR-based carry weight capacity, rest healing (tent, tavern, bed, safehouse, wilderness), passive HP regeneration, and automatic/manual healing potion and food consumption.
+- `src/utils/analytics.ts`: First-party `dcr_play_stats` start-screen play-tracking cookie store, referrer/UTM attribution, and GA4 `gtag.js` event bridge.
 
 ---
 
@@ -366,7 +362,7 @@ This document serves as the authoritative structural map and development ruleset
 - `src/components/GuildOverlay.tsx`: Composer coordinating headquarters, sanctuary, war treasury, companion dispatch, and vaults.
 - `src/components/guild/`: Modular Guild Sub-Engine:
   - `types.ts`: Guild tabs and storage contracts.
-  - `useGuildOperations.ts`: Business logic hook for HQ, upgrades, sanctuary, safehouses, war treasury, and expeditions.
+  - `useGuildOperations.ts` / `useGuildWarAndExpeditions.ts`: Modular hooks for HQ, upgrades, sanctuary, safehouses, war treasury, and expeditions.
   - `GuildHeaderBar.tsx` / `GuildHQPanel.tsx` / `GuildSanctuaryPanel.tsx`: Guild navigation, HQ, and decor buffs.
   - `GuildFactionWarPanel.tsx`: Faction gear crafting, war treasury, tactical directives, and territory maps.
   - `GuildMissionBoard.tsx`: Autonomous companion expedition dispatch board and rewards ledger.
@@ -386,7 +382,7 @@ This document serves as the authoritative structural map and development ruleset
   - `WorldMapPinsList.tsx` / `CustomPinEditorModal.tsx` / `WorldMapLegend.tsx`: Custom pin management and legend.
   - `WorldMapModal.tsx`: Top-level modal container coordinating map components and hotkeys.
   - `index.ts`: World map barrel export.
-- `src/components/god/`: 27 God Mode developer tools (`TilesetTesterTab`, `GodCatalogLiveTuner`, `GodMinigamesTab`, `GodArenaTab`, `GodWorldEditor`, `GodEntitySpawner`, `GodItemSpawner`, `GodWeatherScarEditor`, `GodStorytellerPanel`, `GodReplayTab`, etc.).
+- `src/components/god/`: 28 God Mode developer tools (`TilesetTesterTab`, `GodCatalogLiveTuner`, `GodMinigamesTab`, `GodArenaTab`, `GodWorldEditor`, `GodEntitySpawner`, `GodFollowerSpawnerTab`, `GodItemSpawner`, `GodWeatherScarEditor`, `GodStorytellerPanel`, `GodReplayTab`, etc.).
   - `src/components/god/tileset/`: Modular Tileset Studio Sub-Engine (`TilesetOverviewSection`, `TilesetInspectorSection`, `TilesetAnimatorSection`, `TilesetAutotilingSection`, `tilesetTesterTypes.ts`, `index.ts`).
 - `src/components/modals/`: Dialogue modals, town shops, bed resting, caravan battles, and fishing/lockpicking minigames:
   - `AppModalRouter.tsx`: Top-level unified modal and overlay coordinator managing all 20+ overlays outside `App.tsx`.
@@ -400,11 +396,12 @@ This document serves as the authoritative structural map and development ruleset
   - `src/components/minigames/lockpicking/`: Lock tumbler sub-engine (`useLockpickingPhysics`, `TumblerCanvasRenderer`, `types.ts`, `index.ts`).
 - `src/components/outpost/`: Modular Outpost Territory UI (`OutpostQuartermasterModal.tsx`, `OutpostSiegeBanner.tsx`, `index.ts`).
 - `src/components/PerformanceHud.tsx`: Real-Time Performance & Resource HUD with live FPS graph, memory meters, voice monitor, entity distribution gauges, viewport resolution, and position cycling.
+- `src/components/LuggageIcon.tsx`: Dedicated custom vector SVG icon for The Luggage (brass-bound Sapient Pearwood mahogany chest with 8 scurrying legs, plus an angry snapped-lid teeth variant).
 
 ---
 
 ### 10. `/src/tests/` — Automated Test Suite
-- 98 comprehensive Vitest test suites (721 unit, simulation, and integration tests passing 100% green) covering Sanctum Error Gump stack parser and diagnostics (`errorGump.test.ts`), elemental propagation and environmental chain reactions (`elementalPropagation.test.ts`), button interactions across all phases (`automatedButtonSuite.test.ts`, `godMinigamesTab.test.ts`, `automatedCraftingButtonSuite.test.ts`, `automatedInventoryButtonSuite.test.ts`, `automatedGuildButtonSuite.test.ts`, `automatedWorldMapButtonSuite.test.ts`, `automatedGodAndStudioButtonSuite.test.ts`), morale and surrender sub-engine (`moraleAndSurrenderE2.test.ts`), living ecosystem simulation (`livingEcosystemSim.test.ts`), performance telemetry & HUD (`performanceHudAndMonitoring.test.ts`), live data catalog tuning (`catalogLiveTuner.test.ts`), tileset source selection (`tilesetSourceSelection.test.ts`), unique dungeon biomes and chest generation (`biomesAndUniqueDungeons.test.ts`), caravan tactical skirmishes (`caravanEncounters.test.ts`), async chunk batching (`asyncChunkBatcher.test.ts`), save/load serialization and legacy state migration (`automatedSaveLoadAndMigrationSuite.test.ts`), cartography PNG exporter (`worldMapPngExporter.test.ts`), combat, AI pathfinding and behavioral roles, procedural world generation, data catalogs, weather, Storyteller GM engine, companion advice, economy, crafting, app hooks, game state initialization, WebAudio synthesizer sub-engine, modular inventory sub-components (`inventoryComponents.test.ts`), and modular trade sub-engine components (`tradeModularComponents.test.ts`).
+- 104 comprehensive Vitest test suites (776 unit, simulation, and integration tests passing 100% green) covering companion care & regression fixes (`bugFixesAndCompanionCare.test.ts`), PNG asset preloading (`assetPreloader.test.ts`), The Luggage Sapient Pearwood event, companion AI, custom icon & canvas sprite (`luggageCompanion.test.ts`), start-screen play-tracking analytics (`startScreenAnalytics.test.ts`), Sanctum Error Gump stack parser and diagnostics (`errorGump.test.ts`), elemental propagation and environmental chain reactions (`elementalPropagation.test.ts`), button interactions across all phases (`automatedButtonSuite.test.ts`, `godMinigamesTab.test.ts`, `automatedCraftingButtonSuite.test.ts`, `automatedInventoryButtonSuite.test.ts`, `automatedGuildButtonSuite.test.ts`, `automatedWorldMapButtonSuite.test.ts`, `automatedGodAndStudioButtonSuite.test.ts`), morale and surrender sub-engine (`moraleAndSurrenderE2.test.ts`), living ecosystem simulation (`livingEcosystemSim.test.ts`), performance telemetry & HUD (`performanceHudAndMonitoring.test.ts`), live data catalog tuning (`catalogLiveTuner.test.ts`), tileset source selection (`tilesetSourceSelection.test.ts`), unique dungeon biomes and chest generation (`biomesAndUniqueDungeons.test.ts`), caravan tactical skirmishes (`caravanEncounters.test.ts`), async chunk batching (`asyncChunkBatcher.test.ts`), save/load serialization and legacy state migration (`automatedSaveLoadAndMigrationSuite.test.ts`), cartography PNG exporter (`worldMapPngExporter.test.ts`), combat, AI pathfinding and behavioral roles, procedural world generation, data catalogs, weather, Storyteller GM engine, companion advice, economy, crafting, app hooks, game state initialization, WebAudio synthesizer sub-engine, modular inventory sub-components (`inventoryComponents.test.ts`), and modular trade sub-engine components (`tradeModularComponents.test.ts`).
 
 ---
 

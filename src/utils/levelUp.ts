@@ -22,9 +22,10 @@ export function applyPlayerXpAndLevelUps(
   xpGained: number
 ): LevelUpResolutionResult {
   const safeGain = Math.max(0, Math.floor(xpGained || 0));
-  let updatedXp = (stats.xp || 0) + safeGain;
-  let level = stats.level || 1;
-  let nextThreshold = stats.nextLevelXp || stats.xpNext || 100;
+  let updatedXp = Math.max(0, Math.floor(stats.xp || 0)) + safeGain;
+  let level = Math.max(1, Math.floor(stats.level || 1));
+  const rawThreshold = Number(stats.nextLevelXp || stats.xpNext || 100);
+  let nextThreshold = Number.isFinite(rawThreshold) && rawThreshold >= 10 ? Math.floor(rawThreshold) : 100;
   let hp = stats.hp;
   let maxHp = stats.maxHp;
   let mp = stats.mp;
@@ -36,12 +37,15 @@ export function applyPlayerXpAndLevelUps(
   let levelsGained = 0;
   const levelUpLogs: string[] = [];
   const bonuses = gameConfig.levelUpBonuses;
+  const safeMult = Number.isFinite(bonuses.xpThresholdMultiplier) && bonuses.xpThresholdMultiplier > 1
+    ? bonuses.xpThresholdMultiplier
+    : 1.5;
 
   while (updatedXp >= nextThreshold) {
     level += 1;
     levelsGained += 1;
     updatedXp -= nextThreshold;
-    nextThreshold = Math.floor(nextThreshold * bonuses.xpThresholdMultiplier);
+    nextThreshold = Math.max(nextThreshold + 1, Math.floor(nextThreshold * safeMult));
     maxHp += bonuses.maxHp;
     hp = maxHp;
     maxMp += bonuses.maxMp;

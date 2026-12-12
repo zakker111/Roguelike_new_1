@@ -11,6 +11,7 @@ import {
   getAnimalShelterBark,
   getMorningRoutineBark
 } from '../../utils/npcDialogue';
+import { nextRunInt, runChance } from '../../engine/rules/DeterministicRng';
 
 function safeDispatchEffect(detail: any) {
   if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
@@ -142,7 +143,7 @@ export function resolveCivilianNpcTurns({
         if (isSheltered) {
           // Sheltered indoors: sits comfortably or sleeps
           const distToPlayer = Math.abs(npc.x - px) + Math.abs(npc.y - py);
-          if (distToPlayer <= 5 && Math.random() < 0.04) {
+          if (distToPlayer <= 5 && runChance(0.04)) {
             staticLogs.push(getAnimalShelterBark(npc, currentW));
           }
           return {
@@ -183,8 +184,8 @@ export function resolveCivilianNpcTurns({
       }
 
       // Normal daytime clear weather: playful random wandering
-      if (Math.random() < 0.6) {
-        const dir = moveDirs[Math.floor(Math.random() * moveDirs.length)];
+      if (runChance(0.6)) {
+        const dir = moveDirs[nextRunInt(0, moveDirs.length - 1)];
         const nx = npc.x + dir.dx;
         const ny = npc.y + dir.dy;
         if (nx >= 0 && nx < LEVEL_WIDTH && ny >= 0 && ny < LEVEL_HEIGHT) {
@@ -221,7 +222,7 @@ export function resolveCivilianNpcTurns({
     if (nearestHostile && minHostileDist <= 12) {
       // Alarm reaction bark when threat approaches town
       const distToPlayer = Math.abs(npc.x - px) + Math.abs(npc.y - py);
-      if (distToPlayer <= 6 && Math.random() < 0.15) {
+      if (distToPlayer <= 6 && runChance(0.15)) {
         staticLogs.push(`📢 ${getTownAlarmReactionBark(npc, nearestHostile.name)}`);
       }
 
@@ -255,7 +256,7 @@ export function resolveCivilianNpcTurns({
             const isBlockedByEnemy = enemyPosSet.has(`${step.x},${step.y}`);
             const isTileWalkable = isTileWalkableForEntity(prev.map[step.y]?.[step.x], { canOpenDoors: true });
             if (!isBlockedByEnemy && isTileWalkable) {
-              if (distToPlayer <= 6 && Math.random() < 0.2) {
+              if (distToPlayer <= 6 && runChance(0.2)) {
                 staticLogs.push(`🗡️ [HERO FOR HIRE]: ${npc.name} draws their weapon to engage ${nearestHostile.name}!`);
               }
               return {
@@ -278,7 +279,7 @@ export function resolveCivilianNpcTurns({
           const isBlockedByEnemy = enemyPosSet.has(`${fleeStep.x},${fleeStep.y}`);
           const isTileWalkable = isTileWalkableForEntity(prev.map[fleeStep.y]?.[fleeStep.x], { canOpenDoors: true });
           if (!isBlockedByPlayer && !isBlockedByEnemy && isTileWalkable) {
-            if (distToPlayer <= 6 && Math.random() < 0.12) {
+            if (distToPlayer <= 6 && runChance(0.12)) {
               staticLogs.push(`😱 [VILLAGER PANIC]: ${npc.name} screams in terror and flees from ${nearestHostile.name}!`);
             }
             return {
@@ -305,14 +306,14 @@ export function resolveCivilianNpcTurns({
     if (!npc.isAsleep) {
       const dist = Math.abs(npc.x - px) + Math.abs(npc.y - py);
       if (dist <= 6) {
-        if (isBlizzard && Math.random() < 0.04) {
+        if (isBlizzard && runChance(0.04)) {
           staticLogs.push(`🗣️ ${getBlizzardShelterBark(npc)}`);
-        } else if (((currentW as string) === 'rainy' || (currentW as string) === 'sandstorm' || (currentW as string) === 'foggy') && Math.random() < 0.03) {
+        } else if (((currentW as string) === 'rainy' || (currentW as string) === 'sandstorm' || (currentW as string) === 'foggy') && runChance(0.03)) {
           const bark = getWeatherAmbientBark(npc, currentW, isNight ? 'night' : 'day');
           staticLogs.push(`🗣️ ${bark}`);
-        } else if (isDawn && Math.random() < 0.03) {
+        } else if (isDawn && runChance(0.03)) {
           staticLogs.push(`🗣️ ${getMorningRoutineBark(npc)}`);
-        } else if (dist <= 4 && prev.factionReputation && Math.random() < 0.03) {
+        } else if (dist <= 4 && prev.factionReputation && runChance(0.03)) {
           const repScore = (npc.role as string)?.includes('syndicate')
             ? (prev.factionReputation.syndicate ?? 0)
             : (npc.role as string)?.includes('bandit')
@@ -460,7 +461,7 @@ export function resolveCivilianNpcTurns({
       }
       if (targetSched === 'leisure') {
         const dist = Math.abs(npc.x - px) + Math.abs(npc.y - py);
-        if (dist <= 6 && Math.random() < 0.04) {
+        if (dist <= 6 && runChance(0.04)) {
           staticLogs.push(`🗣️ ${getTavernDrinkingBark(npc)}`);
         }
         return {
@@ -475,7 +476,7 @@ export function resolveCivilianNpcTurns({
       }
       if (targetSched === 'campfire') {
         const dist = Math.abs(npc.x - px) + Math.abs(npc.y - py);
-        if (dist <= 6 && Math.random() < 0.05) {
+        if (dist <= 6 && runChance(0.05)) {
           staticLogs.push(`🗣️ ${getCampfireDialogueBark(npc)}`);
         }
         return {

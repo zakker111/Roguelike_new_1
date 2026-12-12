@@ -7,6 +7,18 @@ import type { TileType, OverworldChunk, DungeonLevelState, DungeonProp, Trap, Bi
 import type { CraftedWeapon, EquipmentItem, LootPile, Chest } from './items';
 import type { PlayerStats, Enemy, NPC, Follower, Corpse, BloodSplatter } from './entities';
 import type { ElementalTile } from './elemental';
+import type { PlaySoundOptions } from '../utils/audio/types';
+
+export type AppTab = 'dungeon' | 'forge' | 'chaos' | 'inventory' | 'market' | 'guild' | 'bestiary' | 'chronicles';
+export type AppTabSetter = (tab: AppTab | ((prev: AppTab) => AppTab)) => void;
+export type SoundCallback = (sound: string, options?: PlaySoundOptions | number) => void;
+export type LogCallback = (text: string, type?: GameLogMessage['type']) => void;
+
+export interface UnlawfulGuardTarget {
+  enemy: Enemy;
+  index: number;
+  pathPoints: Array<{ x: number; y: number }>;
+}
 
 export interface GameLogMessage {
   id: string;
@@ -283,16 +295,19 @@ export interface GameState {
   historyBookOpen?: boolean;
   poiInteraction?: any;
   activeTravelerNpc?: any;
-  discoveredChunks?: any;
-  visitedChunks?: any;
+  discoveredChunks?: string[] | Set<string> | Record<string, boolean>;
+  visitedChunks?: string[] | Set<string> | Record<string, boolean>;
   poisCount?: number;
   currentDungeonDepth?: number;
   dungeonLevel?: number;
   isStairsModalOpen?: boolean;
-  pendingStairsAction?: any;
+  pendingStairsAction?: { direction: 'up' | 'down'; targetDepth?: number } | null;
   timeMinutes?: number;
   timeHours?: number;
   daysPassed?: number;
+  worldSeed?: number;
+  rngState?: number;
+  playerTurnEnergy?: number;
 }
 
 export interface MoonPhase {

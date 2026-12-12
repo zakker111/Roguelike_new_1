@@ -5,6 +5,7 @@
 
 import { TileType } from '../../types';
 import { Room } from './types';
+import { nextRunRandom } from '../../engine/rules/DeterministicRng';
 
 export const ROOM_TYPES: ('standard' | 'circular' | 'pillared' | 'basin' | 'composite')[] = [
   'standard', 'circular', 'pillared', 'basin', 'composite'
@@ -16,15 +17,16 @@ export function generateDungeonRooms(
   height: number,
   maxRoomsNum: number = 14,
   minRoomSize: number = 5,
-  maxRoomSize: number = 11
+  maxRoomSize: number = 11,
+  rngFloat: () => number = nextRunRandom
 ): Room[] {
   const rooms: Room[] = [];
 
   for (let i = 0; i < maxRoomsNum; i++) {
-    const rw = Math.floor(Math.random() * (maxRoomSize - minRoomSize + 1)) + minRoomSize;
-    const rh = Math.floor(Math.random() * (maxRoomSize - minRoomSize + 1)) + minRoomSize;
-    const rx = Math.floor(Math.random() * (width - rw - 4)) + 2;
-    const ry = Math.floor(Math.random() * (height - rh - 4)) + 2;
+    const rw = Math.floor(rngFloat() * (maxRoomSize - minRoomSize + 1)) + minRoomSize;
+    const rh = Math.floor(rngFloat() * (maxRoomSize - minRoomSize + 1)) + minRoomSize;
+    const rx = Math.floor(rngFloat() * (width - rw - 4)) + 2;
+    const ry = Math.floor(rngFloat() * (height - rh - 4)) + 2;
 
     const chosenType = ROOM_TYPES[i % ROOM_TYPES.length];
     const newRoom: Room = { x: rx, y: ry, w: rw, h: rh, type: chosenType };
@@ -126,15 +128,24 @@ export function carveRoomOnMap(map: TileType[][], room: Room): void {
   }
 }
 
-export function carveUnderworldLavaPools(map: TileType[][], rooms: Room[], depth: number, stairsX: number, stairsY: number, playerX: number, playerY: number): void {
+export function carveUnderworldLavaPools(
+  map: TileType[][],
+  rooms: Room[],
+  depth: number,
+  stairsX: number,
+  stairsY: number,
+  playerX: number,
+  playerY: number,
+  rngFloat: () => number = nextRunRandom
+): void {
   if (depth < 6) return;
 
   rooms.forEach((room) => {
-    if (Math.random() < 0.45) {
-      const lavaW = Math.floor(Math.random() * 2) + 2;
-      const lavaH = Math.floor(Math.random() * 2) + 1;
-      const lx = room.x + Math.floor(Math.random() * (room.w - lavaW - 1)) + 1;
-      const ly = room.y + Math.floor(Math.random() * (room.h - lavaH - 1)) + 1;
+    if (rngFloat() < 0.45 && room.w > 3 && room.h > 3) {
+      const lavaW = Math.floor(rngFloat() * 2) + 2;
+      const lavaH = Math.floor(rngFloat() * 2) + 1;
+      const lx = room.x + Math.floor(rngFloat() * Math.max(1, room.w - lavaW - 1)) + 1;
+      const ly = room.y + Math.floor(rngFloat() * Math.max(1, room.h - lavaH - 1)) + 1;
       for (let y = ly; y < ly + lavaH; y++) {
         for (let x = lx; x < lx + lavaW; x++) {
           if (map[y] && map[y][x] === TileType.Floor && !(x === playerX && y === playerY) && !(x === stairsX && y === stairsY)) {
@@ -156,10 +167,11 @@ export function spawnSubterraneanOreVeins(
   stairsX: number,
   stairsY: number,
   playerX: number,
-  playerY: number
+  playerY: number,
+  rngFloat: () => number = nextRunRandom
 ): void {
   rooms.forEach((room) => {
-    if (Math.random() < 0.55) {
+    if (rngFloat() < 0.55) {
       const candidates: { x: number; y: number }[] = [];
       for (let y = room.y; y < room.y + room.h; y++) {
         for (let x = room.x; x < room.x + room.w; x++) {
@@ -181,11 +193,11 @@ export function spawnSubterraneanOreVeins(
       }
 
       if (candidates.length > 0) {
-        const oreCount = Math.min(candidates.length, Math.floor(Math.random() * 2) + 1);
+        const oreCount = Math.min(candidates.length, Math.floor(rngFloat() * 2) + 1);
         for (let i = 0; i < oreCount; i++) {
-          const idx = Math.floor(Math.random() * candidates.length);
+          const idx = Math.floor(rngFloat() * candidates.length);
           const spot = candidates.splice(idx, 1)[0];
-          const isIron = depth >= 3 ? Math.random() < 0.55 : Math.random() < 0.20;
+          const isIron = depth >= 3 ? rngFloat() < 0.55 : rngFloat() < 0.20;
           map[spot.y][spot.x] = isIron ? TileType.IronVein : TileType.CopperVein;
         }
       }

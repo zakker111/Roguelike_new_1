@@ -12,6 +12,7 @@ import {
   isTileBlockedForEntity
 } from '../../../utils/ai';
 import { getEnemyFleeQuote } from '../../../utils/fleeQuotes';
+import { runChance } from '../../../engine/rules/DeterministicRng';
 
 export interface RetreatMovementParams {
   e: Enemy;
@@ -102,8 +103,8 @@ export function executeRetreatTactics(params: RetreatMovementParams): void {
     retreatTargetX = e.homeCampX;
     retreatTargetY = e.homeCampY;
   } else {
-    const dirX = Math.sign(e.x - px) || (Math.random() < 0.5 ? 1 : -1);
-    const dirY = Math.sign(e.y - py) || (Math.random() < 0.5 ? 1 : -1);
+    const dirX = Math.sign(e.x - px) || (runChance(0.5) ? 1 : -1);
+    const dirY = Math.sign(e.y - py) || (runChance(0.5) ? 1 : -1);
     retreatTargetX = Math.max(0, Math.min(LEVEL_WIDTH - 1, e.x + dirX * 5));
     retreatTargetY = Math.max(0, Math.min(LEVEL_HEIGHT - 1, e.y + dirY * 5));
   }
@@ -139,7 +140,7 @@ export function executeRetreatTactics(params: RetreatMovementParams): void {
       e.y = nextStep.y;
     }
   }
-  if (Math.random() < 0.1) {
+  if (runChance(0.1)) {
     staticLogs.push(getEnemyFleeQuote(e.name, e.type));
   }
 }

@@ -154,7 +154,7 @@ describe('Border Carving & Combat Balance Suite', () => {
         nextGuardsHostile: false,
         nextEnemies: [hostile, follower],
         updatedEnemiesList: [],
-        updatedStats: { maxHp: 50, turnsPlayed: 10 },
+        updatedStats: { ...mockPrev.playerStats, maxHp: 50, turnsPlayed: 10 },
         activeScars: [],
         updatedEffects: [],
         nextDefeatedCounts: {},

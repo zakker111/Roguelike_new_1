@@ -1,4 +1,5 @@
 import { Enemy, CaravanTravelState, PlayerStats, SavedOverworldSkirmishState } from '../../types';
+import { applyPlayerXpAndLevelUps } from '../../utils/levelUp';
 
 export interface CombatAggregatorParams {
   px: number;
@@ -69,13 +70,20 @@ export function checkTacticalCaravanVictory(
       const bonusGold = curEnc.isBossAmbush ? 250 : 125;
       const bonusXp = curEnc.isBossAmbush ? 200 : 100;
       staticLogs.push(`🏆 [TACTICAL VICTORY]: All attackers defeated! The merchant wagon was triumphantly defended! (+${bonusGold} Gold, +${bonusXp} XP)`);
+      const { nextStats, levelsGained, levelUpLogs } = applyPlayerXpAndLevelUps(
+        {
+          ...updatedStats,
+          gold: updatedStats.gold + bonusGold,
+        },
+        bonusXp
+      );
+      if (levelUpLogs.length > 0) {
+        staticLogs.push(...levelUpLogs);
+      }
       playSound('victory');
-      
-      const newStats = {
-        ...updatedStats,
-        gold: updatedStats.gold + bonusGold,
-        xp: updatedStats.xp + bonusXp
-      };
+      if (levelsGained > 0) {
+        playSound('levelUp');
+      }
 
       const savedState = nextCaravanTravel.savedOverworldState;
       const updatedTravel: CaravanTravelState = {
@@ -92,7 +100,7 @@ export function checkTacticalCaravanVictory(
 
       return {
         nextCaravanTravel: updatedTravel,
-        updatedStats: newStats,
+        updatedStats: nextStats,
         savedOverworldState: savedState
       };
     }

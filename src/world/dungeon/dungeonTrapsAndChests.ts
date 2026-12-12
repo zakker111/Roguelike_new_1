@@ -6,6 +6,7 @@
 import { TileType, Trap, TrapType, Chest, MaterialCategory } from '../../types';
 import { BASIC_MATERIALS, ELEMENTAL_CATALYSTS } from '../../utils/itemsData';
 import { Room } from './types';
+import { nextRunRandom } from '../../engine/rules/DeterministicRng';
 
 export function spawnDungeonTraps(
   map: TileType[][],
@@ -17,7 +18,8 @@ export function spawnDungeonTraps(
   stairsX: number,
   stairsY: number,
   trapRate: number = 0.08,
-  archetype?: string
+  archetype?: string,
+  rngFloat: () => number = nextRunRandom
 ): Trap[] {
   const traps: Trap[] = [];
   let idCounter = 0;
@@ -25,8 +27,8 @@ export function spawnDungeonTraps(
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
       if (map[y][x] === TileType.Floor && !(x === playerX && y === playerY) && !(x === stairsX && y === stairsY)) {
-        if (Math.random() < trapRate) {
-          const rand = Math.random();
+        if (rngFloat() < trapRate) {
+          const rand = rngFloat();
           let trapType = TrapType.Spikes;
 
           if (archetype === 'sunken_ruins' || depth === 3) {
@@ -46,7 +48,7 @@ export function spawnDungeonTraps(
             x,
             y,
             type: trapType,
-            isActive: (trapType === TrapType.FireVent || trapType === TrapType.MagmaEruption) ? Math.random() > 0.5 : true,
+            isActive: (trapType === TrapType.FireVent || trapType === TrapType.MagmaEruption) ? rngFloat() > 0.5 : true,
             triggered: false,
             hidden: true,
             detected: false,
@@ -63,16 +65,18 @@ export function spawnDungeonChests(
   rooms: Room[],
   depth: number,
   stairsX: number,
-  stairsY: number
+  stairsY: number,
+  rngFloat: () => number = nextRunRandom,
+  map?: TileType[][]
 ): Chest[] {
   const chests: Chest[] = [];
   const roomsForChests = rooms.length > 1 ? rooms.slice(1) : rooms;
 
   roomsForChests.forEach((room, index) => {
     // 65% chance per room, but guarantee at least one chest on the last room if none generated yet
-    if (Math.random() < 0.65 || (index === roomsForChests.length - 1 && chests.length === 0)) {
-      let cx = room.x + Math.floor(Math.random() * Math.max(1, room.w - 2)) + 1;
-      let cy = room.y + Math.floor(Math.random() * Math.max(1, room.h - 2)) + 1;
+    if (rngFloat() < 0.65 || (index === roomsForChests.length - 1 && chests.length === 0)) {
+      let cx = room.x + Math.floor(rngFloat() * Math.max(1, room.w - 2)) + 1;
+      let cy = room.y + Math.floor(rngFloat() * Math.max(1, room.h - 2)) + 1;
 
       if (cx === stairsX && cy === stairsY) {
         if (room.w > 3) {
@@ -82,15 +86,17 @@ export function spawnDungeonChests(
         }
       }
 
-      if (!(cx === stairsX && cy === stairsY)) {
-        const chestGold = Math.floor(Math.random() * 15) + 5 + depth * 3;
+      const isWalkableSpot = !map || map[cy]?.[cx] === TileType.Floor;
+
+      if (!(cx === stairsX && cy === stairsY) && isWalkableSpot) {
+        const chestGold = Math.floor(rngFloat() * 15) + 5 + depth * 3;
         const materialsInside: string[] = [];
         const catalystsInside: string[] = [];
 
         // Chance of materials depending on tier
-        const matCount = Math.random() < 0.3 ? 1 : Math.random() < 0.82 ? 2 : 3;
+        const matCount = rngFloat() < 0.3 ? 1 : rngFloat() < 0.82 ? 2 : 3;
         for (let m = 0; m < matCount; m++) {
-          const depthWeight = Math.random() + (depth * 0.1);
+          const depthWeight = rngFloat() + (depth * 0.1);
           let candidates = BASIC_MATERIALS;
           if (depthWeight > 1.2) {
             candidates = BASIC_MATERIALS.filter((mat) => (mat.category as string) === 'Tier3' || mat.category === MaterialCategory.Tier3);
@@ -103,7 +109,7 @@ export function spawnDungeonChests(
             candidates = BASIC_MATERIALS;
           }
           if (candidates && candidates.length > 0) {
-            const rolledMat = candidates[Math.floor(Math.random() * candidates.length)];
+            const rolledMat = candidates[Math.floor(rngFloat() * candidates.length)];
             if (rolledMat && rolledMat.id) {
               materialsInside.push(rolledMat.id);
             }
@@ -111,8 +117,8 @@ export function spawnDungeonChests(
         }
 
         // Chance of crystal catalyst
-        if (Math.random() < 0.55 && ELEMENTAL_CATALYSTS && ELEMENTAL_CATALYSTS.length > 0) {
-          const rolledCat = ELEMENTAL_CATALYSTS[Math.floor(Math.random() * ELEMENTAL_CATALYSTS.length)];
+        if (rngFloat() < 0.55 && ELEMENTAL_CATALYSTS && ELEMENTAL_CATALYSTS.length > 0) {
+          const rolledCat = ELEMENTAL_CATALYSTS[Math.floor(rngFloat() * ELEMENTAL_CATALYSTS.length)];
           if (rolledCat && rolledCat.id) {
             catalystsInside.push(rolledCat.id);
           }

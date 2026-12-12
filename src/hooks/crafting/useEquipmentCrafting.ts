@@ -3,6 +3,7 @@ import { GameLogMessage, WeaponBaseType, EquipmentItem, isItemRepairable } from 
 import { BASIC_MATERIALS, ELEMENTAL_CATALYSTS, WEAPON_TEMPLATES } from "../../utils/itemsData";
 import { playSound } from "../../utils/audio";
 import { resolveMutationSynergyChain } from "../../utils/mutationSynergy";
+import { getRunRngState, setRunRngState, nextRunRandom, runChance } from "../../engine/rules/DeterministicRng";
 import { CraftingSubEngineProps } from "./types";
 
 export function useEquipmentCrafting({
@@ -24,13 +25,18 @@ export function useEquipmentCrafting({
     const material = BASIC_MATERIALS.find((m) => m.id === matId) || BASIC_MATERIALS[0];
     const catalyst = ELEMENTAL_CATALYSTS.find((c) => c.id === catId) || ELEMENTAL_CATALYSTS[0];
 
+    if (gameState.rngState !== undefined) {
+      setRunRngState(gameState.rngState);
+    }
+
     // Over-Forging risk roll
     const heatRatio = Math.min(1.0, Math.max(0, overforgeHeat / 100));
     if (heatRatio > 0) {
       const shatterChance = heatRatio * 0.65; // Up to 65% shatter risk at 100% heat
-      if (Math.random() < shatterChance) {
+      if (runChance(shatterChance)) {
         playSound('bump');
         const backfireDmg = Math.floor(heatRatio * 15);
+        const postShatterRng = getRunRngState();
 
         setGameState((prev) => {
           const nextMats = { ...prev.inventoryMaterials };
@@ -52,6 +58,7 @@ export function useEquipmentCrafting({
             ...prev,
             inventoryMaterials: nextMats,
             inventoryCatalysts: nextCats,
+            rngState: postShatterRng,
             playerStats: {
               ...prev.playerStats,
               hp: newHp
@@ -218,13 +225,14 @@ export function useEquipmentCrafting({
         inventoryMaterials: nextMats,
         inventoryCatalysts: nextCats,
         equipmentInventory: [...(prev.equipmentInventory || []), newItem],
+        rngState: getRunRngState(),
       };
     });
 
     const craftLogPrefix = overforgeHeat >= 95 ? "⚡ GOD-FORGED MASTERPIECE" : overforgeHeat > 0 ? "⚡ OVER-FORGED CRAFT" : "🔨 BLACKSMITH ARCANUM";
     addLogMessage(`${craftLogPrefix}: Forged "${customName}"! Added directly to your inventory!`, 'craft');
     setActiveTab('dungeon');
-  }, [setGameState, addLogMessage, setActiveTab, gameState.playerX, gameState.playerY]);
+  }, [setGameState, addLogMessage, setActiveTab, gameState.playerX, gameState.playerY, gameState.rngState]);
 
 
   const handleRepairItem = useCallback((slotOrId: string, item: any, isEquipped: boolean) => {
@@ -376,10 +384,15 @@ export function useEquipmentCrafting({
     const material = BASIC_MATERIALS.find((m) => m.id === matId) || BASIC_MATERIALS[0];
     const catalyst = ELEMENTAL_CATALYSTS.find((c) => c.id === catId) || ELEMENTAL_CATALYSTS[0];
 
+    if (gameState.rngState !== undefined) {
+      setRunRngState(gameState.rngState);
+    }
+
     const heatRatio = Math.min(1.0, Math.max(0, overforgeHeat / 100));
-    if (heatRatio > 0 && Math.random() < heatRatio * 0.60) {
+    if (heatRatio > 0 && runChance(heatRatio * 0.60)) {
       playSound('bump');
       const backfireDmg = Math.floor(heatRatio * 15);
+      const postMeltdownRng = getRunRngState();
 
       setGameState((prev) => {
         const nextMats = { ...prev.inventoryMaterials };
@@ -395,6 +408,7 @@ export function useEquipmentCrafting({
           ...prev,
           inventoryMaterials: nextMats,
           inventoryCatalysts: nextCats,
+          rngState: postMeltdownRng,
           playerStats: {
             ...prev.playerStats,
             hp: newHp
@@ -438,6 +452,10 @@ export function useEquipmentCrafting({
     window.dispatchEvent(effectEv);
 
     setGameState((prev) => {
+      if (prev.rngState !== undefined) {
+        setRunRngState(prev.rngState);
+      }
+
       const nextMats = { ...prev.inventoryMaterials };
       const nextCats = { ...prev.inventoryCatalysts };
 
@@ -449,7 +467,7 @@ export function useEquipmentCrafting({
       let nextEquipmentInventory = [...prev.equipmentInventory];
 
       const heatMult = 1.0 + (overforgeHeat / 100) * 0.8;
-      const chaosMultiplier = parseFloat(((0.85 + Math.random() * 0.70) * heatMult).toFixed(2));
+      const chaosMultiplier = parseFloat(((0.85 + nextRunRandom() * 0.70) * heatMult).toFixed(2));
       const prefix = getMutPrefix(catalyst.type);
 
       if (targetId === 'current_weapon') {
@@ -462,7 +480,7 @@ export function useEquipmentCrafting({
         const finalMult = parseFloat((chaosMultiplier * synRes.powerMultiplier).toFixed(2));
 
         const nextDamage = Math.max(5, Math.round(cur.damage * finalMult));
-        const nextCrit = Math.max(0.05, Math.min(0.95, parseFloat((cur.critChance * (0.85 + Math.random() * 0.4)).toFixed(2))));
+        const nextCrit = Math.max(0.05, Math.min(0.95, parseFloat((cur.critChance * (0.85 + nextRunRandom() * 0.4)).toFixed(2))));
         const mutatedName = synRes.isOmegaResonance 
           ? `🌌 ${synRes.primaryTitle} ${cur.name}` 
           : `${prefix} ${cur.name} (${synRes.primaryTitle})`;
@@ -499,7 +517,7 @@ export function useEquipmentCrafting({
 
         if (item.type === 'weapon') {
           const nextDamage = Math.max(5, Math.round(item.damage * finalMult));
-          const nextCrit = Math.max(0.05, Math.min(0.95, parseFloat((item.critChance * (0.85 + Math.random() * 0.4)).toFixed(2))));
+          const nextCrit = Math.max(0.05, Math.min(0.95, parseFloat((item.critChance * (0.85 + nextRunRandom() * 0.4)).toFixed(2))));
           
           nextEquipmentInventory[itemIdx] = {
             ...item,
@@ -547,13 +565,15 @@ export function useEquipmentCrafting({
       return {
         ...prev,
         inventoryMaterials: nextMats,
+        inventoryCatalysts: nextCats,
         currentWeapon: nextCurrentWeapon,
         equipmentInventory: nextEquipmentInventory,
+        rngState: getRunRngState(),
         logs: [logMsg, ...prev.logs].slice(0, 200)
       };
     });
     setActiveTab("dungeon");
-  }, [setGameState, setActiveTab, gameState.playerX, gameState.playerY]);
+  }, [setGameState, setActiveTab, gameState.playerX, gameState.playerY, gameState.rngState]);
 
   
   const handleUpgradeItem = useCallback((targetId: string, materialId: string) => {

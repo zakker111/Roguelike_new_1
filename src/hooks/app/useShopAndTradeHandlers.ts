@@ -1,5 +1,5 @@
 import React from 'react';
-import { GameState, EquipmentItem, DungeonLevelState } from '../../types';
+import { GameState, EquipmentItem, DungeonLevelState, SoundCallback, LogCallback } from '../../types';
 import { getMerchantConfig } from '../../utils/shopData';
 import { getCharismaDiscountMultiplier } from '../../utils/gameUtils';
 import { getItemWeight, checkWeightCapacity, getMaxWeight, getMaterialUnitWeight } from '../../utils/itemWeight';
@@ -13,8 +13,8 @@ import { spawnFollowersOnLevelLoadByReset } from '../../utils/dungeon';
 interface UseShopAndTradeHandlersProps {
   gameState: GameState;
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
-  playSound: (sound: any) => void;
-  addLogMessage: (text: string, type?: any) => void;
+  playSound: SoundCallback;
+  addLogMessage: LogCallback;
   activeRecallScroll: EquipmentItem | null;
   setActiveRecallScroll: (item: EquipmentItem | null) => void;
   levelWidth: number;

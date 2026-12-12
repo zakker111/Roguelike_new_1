@@ -25,7 +25,7 @@ export class BossStrategy implements IAIStrategy {
     }
 
     const currentHp = actor.hp ?? 100;
-    const maxHp = actor.maxHp ?? 100;
+    const maxHp = Math.max(1, actor.maxHp ?? 100);
     const hpRatio = currentHp / maxHp;
 
     const dist = manhattanDistance(actor.x, actor.y, target.x, target.y);

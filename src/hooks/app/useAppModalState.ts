@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { Enemy, NPC, EquipmentItem } from '../../types';
+import { NPC, EquipmentItem, UnlawfulGuardTarget } from '../../types';
 import type { OutpostQuartermasterState } from '../../types/worldEvents';
 import { PoiType } from '../../components/PoiInteractionOverlay';
 import { SanctumRelic } from '../../utils/relics';
@@ -45,8 +45,8 @@ export interface AppModalState {
   setActiveScriptoriumScrollTemplateId: React.Dispatch<React.SetStateAction<string | null>>;
   activeLockpickingChestIndex: number | null;
   setActiveLockpickingChestIndex: React.Dispatch<React.SetStateAction<number | null>>;
-  unlawfulGuardTarget: { enemy: Enemy; index: number; pathPoints: any[] } | null;
-  setUnlawfulGuardTarget: React.Dispatch<React.SetStateAction<{ enemy: Enemy; index: number; pathPoints: any[] } | null>>;
+  unlawfulGuardTarget: UnlawfulGuardTarget | null;
+  setUnlawfulGuardTarget: React.Dispatch<React.SetStateAction<UnlawfulGuardTarget | null>>;
   activePoi: PoiType | null;
   setActivePoi: React.Dispatch<React.SetStateAction<PoiType | null>>;
   activeDrunkNpc: NPC | null;
@@ -93,7 +93,7 @@ export function useAppModalState(): AppModalState {
   const [activeQuartermaster, setActiveQuartermaster] = useState<OutpostQuartermasterState | null>(null);
   const [activeScriptoriumScrollTemplateId, setActiveScriptoriumScrollTemplateId] = useState<string | null>(null);
   const [activeLockpickingChestIndex, setActiveLockpickingChestIndex] = useState<number | null>(null);
-  const [unlawfulGuardTarget, setUnlawfulGuardTarget] = useState<{ enemy: Enemy; index: number; pathPoints: any[] } | null>(null);
+  const [unlawfulGuardTarget, setUnlawfulGuardTarget] = useState<UnlawfulGuardTarget | null>(null);
   const [activePoi, setActivePoi] = useState<PoiType | null>(null);
   const [activeDrunkNpc, setActiveDrunkNpc] = useState<NPC | null>(null);
   const [activeTravelerNpc, setActiveTravelerNpc] = useState<NPC | null>(null);

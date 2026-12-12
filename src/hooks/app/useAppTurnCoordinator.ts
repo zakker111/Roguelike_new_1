@@ -8,9 +8,11 @@ import {
   TileType,
   Enemy,
   GameState,
-  GameLogMessage,
   EquipmentItem,
-  NPC
+  NPC,
+  AppTabSetter,
+  SoundCallback,
+  LogCallback
 } from '../../types';
 import { STARTING_WEAPON } from '../../utils/spellsAndEquipment';
 import { SPELL_SCROLLS } from '../../utils/spellScrolls';
@@ -32,11 +34,11 @@ export interface UseAppTurnCoordinatorProps {
   gameState: GameState;
   gameStateRef?: React.MutableRefObject<GameState>;
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
-  playSound: (soundName: string) => void;
-  addLogMessage: (text: string, type?: GameLogMessage['type']) => void;
+  playSound: SoundCallback;
+  addLogMessage: LogCallback;
   hasEquippedTrait: (gs: GameState, traitKey: string) => boolean;
   setShakeTrigger?: React.Dispatch<React.SetStateAction<number>>;
-  setActiveTab?: (tab: any) => void;
+  setActiveTab?: AppTabSetter;
 
   // AI & Action Callbacks
   executeEnemiesTurn?: (px: number, py: number) => void;
@@ -46,7 +48,7 @@ export interface UseAppTurnCoordinatorProps {
   descendToDungeonFirstFloor: () => void;
   advanceToNextDepth: () => void;
   interactWithNpc: (npc: NPC) => void;
-  performPlayerAttack: (enemy: Enemy, index: number, pathPoints?: any[]) => boolean;
+  performPlayerAttack: (enemy: Enemy, index: number, pathPoints?: Array<{ x: number; y: number }>) => boolean;
   handleOpenChest: (chestIndex: number, isMimic: boolean) => void;
   interactWithFollower: (follower: Enemy) => void;
   executeSpellScrollCast?: (tx: number, ty: number, gs: GameState, scroll: EquipmentItem, mp: number) => boolean;

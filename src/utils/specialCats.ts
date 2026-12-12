@@ -4,6 +4,7 @@
  */
 
 import type { Follower, GameState, GameLogMessage } from '../types';
+import { isLuggageFollower } from './luggageCompanion';
 
 export const SPECIAL_CAT_NAMES = ['Jekku', 'Pulla', 'Alli', 'Leevi'] as const;
 export type SpecialCatName = typeof SPECIAL_CAT_NAMES[number];
@@ -99,7 +100,7 @@ export function isSpecialCat(entity: { archetypeId?: string; name?: string; isSp
  */
 export function getStandardFollowerCount(followers: Follower[] | undefined): number {
   if (!followers || !Array.isArray(followers)) return 0;
-  return followers.filter((f) => f && !isSpecialCat(f)).length;
+  return followers.filter((f) => f && !isSpecialCat(f) && !isLuggageFollower(f)).length;
 }
 
 /**

@@ -11,6 +11,7 @@ import { getValidWeatherForBiome } from '../utils/weatherEngine';
 import { STARTING_WEAPON, STARTING_ARMOR } from '../utils/spellsAndEquipment';
 import { DEFAULT_QUESTS } from '../utils/questData';
 import { computeFOV } from '../utils/ai';
+import { setRunSeed, getRunRngState } from '../engine/rules/DeterministicRng';
 
 export const INITIAL_FACTION_TERRITORIES = {
   'borderlands': {
@@ -148,6 +149,7 @@ export function findSafeSpawnPosition(startX: number, startY: number, map: TileT
 export function createNewGameRun(seed?: number): GameState {
   const randomizedSeed = seed ?? (Math.floor(Math.random() * 999999) + 1);
   setWorldSeed(randomizedSeed);
+  setRunSeed(randomizedSeed);
 
   const freshStats = createFreshPlayerStats();
   const initialChunk = generateOverworldChunk(0, 0, LEVEL_WIDTH, LEVEL_HEIGHT, [], false, freshStats, STARTING_WEAPON);
@@ -261,6 +263,9 @@ export function createNewGameRun(seed?: number): GameState {
     hasTransmuter: false,
     caravanTravel: null,
     customMapPins: [],
-    attunedWaystones: ['waystone_0_0']
+    attunedWaystones: ['waystone_0_0'],
+    worldSeed: randomizedSeed,
+    rngState: getRunRngState(),
+    playerTurnEnergy: 100
   };
 }

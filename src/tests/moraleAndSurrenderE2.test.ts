@@ -6,6 +6,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Enemy, EnemyType, EnemyState, TileType } from '../types';
 import { isFactionLeader, triggerSquadMoraleBreakOnLeaderDeath, checkDesperateSurrender } from '../hooks/ai/factionMorale';
+import { setTestRandomMock } from '../engine/rules/DeterministicRng';
 
 function mockEnemy(overrides: Partial<Enemy>): Enemy {
   return {
@@ -161,7 +162,7 @@ describe('Phase E2: Morale, Fear & Surrender Sub-Engine', () => {
     const floaterSpy = vi.fn();
 
     // Mock Math.random to guarantee morale break
-    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    setTestRandomMock(() => 0.1);
 
     const result = triggerSquadMoraleBreakOnLeaderDeath(
       alpha,
@@ -170,7 +171,7 @@ describe('Phase E2: Morale, Fear & Surrender Sub-Engine', () => {
       floaterSpy
     );
 
-    randomSpy.mockRestore();
+    setTestRandomMock(null);
 
     expect(result.panickedCount).toBe(2);
     expect(result.droppedPiles.length).toBeGreaterThanOrEqual(1);
@@ -208,7 +209,7 @@ describe('Phase E2: Morale, Fear & Surrender Sub-Engine', () => {
     const floaterSpy = vi.fn();
 
     // Mock Math.random to guarantee surrender trigger
-    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.05);
+    setTestRandomMock(() => 0.05);
 
     const result = checkDesperateSurrender(
       woundedBandit,
@@ -217,7 +218,7 @@ describe('Phase E2: Morale, Fear & Surrender Sub-Engine', () => {
       floaterSpy
     );
 
-    randomSpy.mockRestore();
+    setTestRandomMock(null);
 
     expect(result.didSurrender).toBe(true);
     expect(result.enemy.isSurrendered).toBe(true);

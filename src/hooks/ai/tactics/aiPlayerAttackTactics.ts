@@ -10,6 +10,7 @@ import { getItemDurabilityDecay } from '../../../utils/spellsAndEquipment';
 import { calculateArchetypeDamageAdjustment } from '../../../utils/combatArchetypes';
 import { isPlayerInvincible } from '../../../utils/invincibility';
 import { AITacticContext, AITacticResult, safeDispatchEffect, safeDispatchProjectile } from './types';
+import { nextRunInt, runChance } from '../../../engine/rules/DeterministicRng';
 
 /**
  * AI Strategy: Direct Player Attack Execution.
@@ -48,7 +49,7 @@ export function executePlayerAttackTactics(ctx: AITacticContext): AITacticResult
   const effectiveDex = getEffectiveStats(prev.playerStats).dex || 10;
   const dodgeChance = Math.min(0.5, Math.max(0, (effectiveDex - 10) * 0.02 + lunarDodgeBonus));
 
-  if (Math.random() < dodgeChance) {
+  if (runChance(dodgeChance)) {
     staticLogs.push(`💨 You dodged ${e.name}'s attack!`);
     playSound('bump');
   } else {
@@ -107,7 +108,7 @@ export function executePlayerAttackTactics(ctx: AITacticContext): AITacticResult
       staticLogs.push(`⚡ [ARMOR PENETRATION]: ${e.name}'s strike bypassed ${Math.round(penPercent * 100)}% of your armor!`);
     }
 
-    const isCritHit = Math.random() < 0.15;
+    const isCritHit = runChance(0.15);
     const archetypeAdj = calculateArchetypeDamageAdjustment(
       { archetype: e.archetype, isCrit: isCritHit },
       null,
@@ -168,9 +169,9 @@ export function executePlayerAttackTactics(ctx: AITacticContext): AITacticResult
       staticLogs.push(`🧛 [VAMPIRIC DRAIN]: ${e.name} drained +${leech} HP from you!`);
     }
 
-    if (e.affixes?.includes('venomous') && Math.random() < 0.75) {
+    if (e.affixes?.includes('venomous') && runChance(0.75)) {
       updatedEffects.push({
-        id: 'venom_dot_' + Date.now() + Math.random(),
+        id: `venom_dot_${updatedStats.turnsPlayed}_${nextRunInt(100, 999)}`,
         name: 'Toxic Venom',
         type: 'debuff',
         icon: '☠️',
@@ -182,7 +183,7 @@ export function executePlayerAttackTactics(ctx: AITacticContext): AITacticResult
       staticLogs.push(`☠️ [VENOMOUS STRIKE]: ${e.name} infected you with toxic venom! (-3 HP/turn)`);
     }
 
-    if (nextArmor && Math.random() < 0.25) {
+    if (nextArmor && runChance(0.25)) {
       const decayAmt = getItemDurabilityDecay(nextArmor, 1);
       const curDur = nextArmor.durability ?? nextArmor.maxDurability ?? 100;
       const newDur = Math.max(0, curDur - decayAmt);
@@ -191,7 +192,7 @@ export function executePlayerAttackTactics(ctx: AITacticContext): AITacticResult
         staticLogs.push(`🛡️ [EQUIPMENT BROKEN]: Your ${nextArmor.name} has broken!`);
       }
     }
-    if (nextShield && Math.random() < 0.25) {
+    if (nextShield && runChance(0.25)) {
       const decayAmt = getItemDurabilityDecay(nextShield, 1);
       const curDur = nextShield.durability ?? nextShield.maxDurability ?? 100;
       const newDur = Math.max(0, curDur - decayAmt);

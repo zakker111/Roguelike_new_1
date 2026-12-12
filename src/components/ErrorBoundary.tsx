@@ -4,6 +4,8 @@
  */
 
 import React, { ErrorInfo, ReactNode } from 'react';
+import { getRunRngState, getRunSeed } from '../engine/rules/DeterministicRng';
+import { getCurrentWorldSeed } from '../utils/overworld';
 
 export interface ParsedErrorLocation {
   file: string;
@@ -105,6 +107,29 @@ export function formatErrorLog(
   const loc = parseErrorLocation(error);
   const now = new Date().toISOString();
 
+  let worldSeed: number | string = getCurrentWorldSeed();
+  let runSeed: number | string = getRunSeed();
+  let rngState: number | string = getRunRngState();
+  let playerTurnEnergy: number | string = 'N/A';
+  let depth: number | string = 'N/A';
+  let turnsPlayed: number | string = 'N/A';
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const rawSave = localStorage.getItem('shadow_over_oakhaven_save_v1');
+      if (rawSave) {
+        const parsed = JSON.parse(rawSave);
+        if (parsed.worldSeed !== undefined) worldSeed = parsed.worldSeed;
+        if (parsed.rngState !== undefined) rngState = parsed.rngState;
+        if (parsed.playerTurnEnergy !== undefined) playerTurnEnergy = parsed.playerTurnEnergy;
+        if (parsed.dungeonDepth !== undefined) depth = parsed.dungeonDepth;
+        if (parsed.playerStats?.turnsPlayed !== undefined) turnsPlayed = parsed.playerStats.turnsPlayed;
+      }
+    }
+  } catch {
+    // Ignore storage read issues in restricted environments
+  }
+
   let log = `### ⚠️ Sanctum Error Gump Diagnostic Report\n`;
   log += `- **Timestamp:** ${now}\n`;
   log += `- **Exact Location:** \`${loc.fullLocation}\`\n`;
@@ -116,6 +141,7 @@ export function formatErrorLog(
   if (context) {
     log += `- **Combat/Game Context:** ${context}\n`;
   }
+  log += `- **Deterministic Replay Context:** \`worldSeed=${worldSeed}\`, \`runSeed=${runSeed}\`, \`rngState=${rngState}\`, \`playerTurnEnergy=${playerTurnEnergy}\`, \`depth=${depth}\`, \`turnsPlayed=${turnsPlayed}\`\n`;
   if (error) {
     log += `- **Exception:** \`${error.name}: ${error.message}\`\n`;
   }

@@ -4,21 +4,22 @@
  */
 
 import { Dispatch, SetStateAction } from 'react';
-import { GameState, NPC } from '../../types';
+import { GameState, NPC, AppTabSetter, SoundCallback, LogCallback } from '../../types';
 import { PoiType } from '../../components/PoiInteractionOverlay';
+import { SanctumRelic } from '../../utils/relics';
 
 export interface UsePoiAndWildernessParams {
   gameState: GameState;
   setGameState: Dispatch<SetStateAction<GameState>>;
-  addLogMessage: (text: string, type?: string) => void;
-  playSound: (soundName: string) => void;
-  setActiveTab: Dispatch<SetStateAction<'dungeon' | 'forge' | 'chaos' | 'inventory' | 'market' | 'guild' | 'bestiary' | 'chronicles'>>;
+  addLogMessage: LogCallback;
+  playSound: SoundCallback;
+  setActiveTab: AppTabSetter;
   activeTravelerNpc: NPC | null;
   setActiveTravelerNpc: (npc: NPC | null) => void;
   activePoi: PoiType | null;
   setActivePoi: (poi: PoiType | null) => void;
   setIsSleepOpen: (open: boolean) => void;
-  setActiveRelicDraft: (draft: any) => void;
+  setActiveRelicDraft: (draft: SanctumRelic[] | null) => void;
   executeEnemiesTurn: (px: number, py: number) => void;
   gameConfig: {
     levelUpBonuses: {

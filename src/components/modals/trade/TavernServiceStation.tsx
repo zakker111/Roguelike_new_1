@@ -4,12 +4,14 @@ export interface TavernServiceStationProps {
   onBuyRumor: () => void;
   onTavernRest: () => void;
   onHireMercenary: (type: 'novice' | 'veteran' | 'champion' | 'merchant_guard' | 'arto') => void;
+  artoUnavailable?: boolean;
 }
 
 export const TavernServiceStation: React.FC<TavernServiceStationProps> = ({
   onBuyRumor,
   onTavernRest,
-  onHireMercenary
+  onHireMercenary,
+  artoUnavailable = false
 }) => {
   return (
     <div className="mb-4 bg-amber-950/20 border border-amber-500/30 rounded-xl p-3 flex flex-col gap-3">
@@ -23,7 +25,7 @@ export const TavernServiceStation: React.FC<TavernServiceStationProps> = ({
             onClick={onBuyRumor}
             className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] rounded cursor-pointer transition-all shadow flex items-center justify-center gap-1.5 self-start sm:self-auto"
           >
-            🍺 Buy Gossip Round <span className="text-[9px] text-amber-900">(40g)</span>
+            🍺 Buy Gossip Round <span className="text-[9px] text-amber-900">(80g)</span>
           </button>
           <button
             onClick={onTavernRest}
@@ -38,7 +40,7 @@ export const TavernServiceStation: React.FC<TavernServiceStationProps> = ({
         <h4 className="text-xs font-bold uppercase text-amber-500 font-sans tracking-wide mb-2">👥 Wandering Mercenaries For Hire</h4>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
           {/* Arto the Strength Berserker */}
-          <div className="bg-slate-950/80 border border-orange-500/40 p-2.5 rounded-lg flex flex-col justify-between gap-2 shadow-sm">
+          <div className={`bg-slate-950/80 border border-orange-500/40 p-2.5 rounded-lg flex flex-col justify-between gap-2 shadow-sm ${artoUnavailable ? 'opacity-60' : ''}`}>
             <div>
               <div className="flex justify-between items-center">
                 <span className="font-bold text-orange-400">🪓 Arto (Berserker)</span>
@@ -48,10 +50,11 @@ export const TavernServiceStation: React.FC<TavernServiceStationProps> = ({
             </div>
             <button
               onClick={() => onHireMercenary('arto')}
-              className="w-full py-1 bg-orange-950/80 hover:bg-orange-700 text-orange-100 font-bold text-[9px] rounded transition-all flex justify-center items-center gap-1 cursor-pointer border border-orange-600/50"
+              disabled={artoUnavailable}
+              className="w-full py-1 bg-orange-950/80 hover:bg-orange-700 disabled:bg-slate-900 disabled:text-slate-500 disabled:border-slate-700 disabled:cursor-not-allowed text-orange-100 font-bold text-[9px] rounded transition-all flex justify-center items-center gap-1 cursor-pointer border border-orange-600/50"
             >
-              <span>Hire Arto</span>
-              <span className="text-amber-400 font-mono">(320g)</span>
+              <span>{artoUnavailable ? 'Already Encountered' : 'Hire Arto'}</span>
+              {!artoUnavailable && <span className="text-amber-400 font-mono">(350g)</span>}
             </button>
           </div>
 

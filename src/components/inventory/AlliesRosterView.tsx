@@ -13,6 +13,9 @@ import {
   SPECIAL_CATS_DATA,
   SpecialCatName
 } from '../../utils/specialCats';
+import { getLuggageMaxWeight, getLuggageUsedWeight, isLuggageFollower } from '../../utils/luggageCompanion';
+import { getFollowerMaxCarryWeight, getFollowerStr, getFollowerUsedWeight } from '../../utils/followerCare';
+import { LuggageIcon } from '../LuggageIcon';
 import { Heart, Sparkles, Shield, Swords, Award } from 'lucide-react';
 
 export interface AlliesRosterViewProps {
@@ -137,7 +140,8 @@ export const AlliesRosterView: React.FC<AlliesRosterViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-slate-300">
           {safeFollowers.map((f) => {
             if (!f) return null;
-            const isCat = isSpecialCat(f);
+            const isLuggage = isLuggageFollower(f);
+            const isCat = !isLuggage && isSpecialCat(f);
             const cleanName = (f.name || '').replace(/^[🐈🐱🛡️⚔️🏹\s]+/, '').split(' (')[0].trim();
             const matchedCat = SPECIAL_CAT_NAMES.find((c) => cleanName.includes(c) || (f.name || '').includes(c));
             const catInfo = matchedCat ? SPECIAL_CATS_DATA[matchedCat] : null;
@@ -146,7 +150,7 @@ export const AlliesRosterView: React.FC<AlliesRosterViewProps> = ({
               <div
                 key={f.id}
                 className={`bg-slate-950 border p-3 rounded-xl flex flex-col justify-between transition-all text-xs ${
-                  isCat
+                  isCat || isLuggage
                     ? 'border-amber-600/40 hover:border-amber-500/70 shadow-sm'
                     : 'border-slate-850 hover:border-slate-800'
                 }`}
@@ -160,11 +164,16 @@ export const AlliesRosterView: React.FC<AlliesRosterViewProps> = ({
                         borderColor: f.color || '#fb923c'
                       }}
                     >
-                      {f.char || (isCat ? '🐈' : '👤')}
+                      {isLuggage ? <LuggageIcon size={24} /> : (f.char || (isCat ? '🐈' : '👤'))}
                     </div>
                     <div>
                       <div className="flex items-center gap-1.5">
                         <span className="font-bold text-slate-100 text-xs block">{f.name || 'Companion'}</span>
+                        {isLuggage && (
+                          <span className="text-[8px] px-1.5 py-0.2 rounded font-bold font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                            RARE CHEST (FREE)
+                          </span>
+                        )}
                         {isCat && (
                           <span className="text-[8px] px-1.5 py-0.2 rounded font-bold font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40">
                             SPECIAL CAT (FREE)
@@ -172,24 +181,40 @@ export const AlliesRosterView: React.FC<AlliesRosterViewProps> = ({
                         )}
                       </div>
                       <div className="flex gap-2 text-[9px] text-slate-400 font-mono mt-0.5">
-                        <span>LVL {f.level || 1}</span>
-                        <span>•</span>
-                        <span className="capitalize text-emerald-400 font-bold">
-                          {isCat ? 'Special Companion' : f.archetypeId || 'ally'}
-                        </span>
-                        <span>•</span>
-                        <span className="text-rose-400 font-bold flex items-center gap-0.5">
-                          <Heart className="w-2.5 h-2.5 inline" /> {f.hp || 0}/{f.maxHp || 1} HP
-                        </span>
+                        {isLuggage ? (
+                          <>
+                            <span className="text-amber-400 font-bold">Sapient Pearwood</span>
+                            <span>•</span>
+                            <span className="text-emerald-400 font-bold">Immortal</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>LVL {f.level || 1}</span>
+                            <span>•</span>
+                            <span className="capitalize text-emerald-400 font-bold">
+                              {isCat ? 'Special Companion' : f.archetypeId || 'ally'}
+                            </span>
+                            <span>•</span>
+                            <span className="text-rose-400 font-bold flex items-center gap-0.5">
+                              <Heart className="w-2.5 h-2.5 inline" /> {f.hp || 0}/{f.maxHp || 1} HP
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
                   <span className="text-[8px] px-1.5 py-0.5 rounded font-bold font-mono uppercase bg-slate-900 text-slate-400 border border-slate-800">
-                    {f.mode || 'FIGHT'}ING
+                    {isLuggage ? 'WANDERING' : `${f.mode || 'FIGHT'}ING`}
                   </span>
                 </div>
 
                 {/* Special Cat Perk or Companion Info */}
+                {isLuggage && (
+                  <div className="mt-2 p-1.5 rounded bg-amber-950/20 border border-amber-800/30 text-[9.5px] text-amber-200/90 leading-tight flex items-center gap-1.5">
+                    <LuggageIcon size={14} />
+                    <span className="font-bold text-amber-400">Living Chest: Follows you everywhere, stores gear &amp; infinite gold.</span>
+                  </div>
+                )}
                 {catInfo && (
                   <div className="mt-2 p-1.5 rounded bg-amber-950/20 border border-amber-800/30 text-[9.5px] text-amber-200/90 leading-tight">
                     <span className="font-bold text-amber-400">🐾 {catInfo.specialPerk}</span>
@@ -208,17 +233,32 @@ export const AlliesRosterView: React.FC<AlliesRosterViewProps> = ({
                   </div>
                 )}
 
-                {/* Quick Combat Stats */}
-                <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-900 text-[10px] font-mono">
-                  <div className="flex items-center gap-1 text-amber-400">
-                    <Swords className="w-3 h-3" />
-                    <span>Attack: {f.atk || 0}</span>
+                {/* Quick Stats (for Luggage: Storage Weight & Gold Vault, NO tactical stats) */}
+                {isLuggage ? (
+                  <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-900 text-[10px] font-mono">
+                    <div className="text-amber-300 flex items-center gap-1">
+                      <LuggageIcon size={13} />
+                      <span>{getLuggageUsedWeight(f).toFixed(1)}/{getLuggageMaxWeight(f).toFixed(1)} st</span>
+                    </div>
+                    <div className="text-emerald-300">
+                      💰 {(f.storedGold ?? 0).toLocaleString()}g (∞)
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1 text-blue-400">
-                    <Shield className="w-3 h-3" />
-                    <span>Defense: {f.def || 0}</span>
+                ) : (
+                  <div className="grid grid-cols-3 gap-1.5 mt-2 pt-2 border-t border-slate-900 text-[10px] font-mono">
+                    <div className="flex items-center gap-1 text-amber-400">
+                      <Swords className="w-3 h-3" />
+                      <span>ATK {f.atk || 0}</span>
+                    </div>
+                    <div className="flex items-center gap-1 text-blue-400">
+                      <Shield className="w-3 h-3" />
+                      <span>DEF {f.def || 0}</span>
+                    </div>
+                    <div className="text-slate-300 text-right">
+                      STR {getFollowerStr(f)} • {getFollowerUsedWeight(f).toFixed(0)}/{getFollowerMaxCarryWeight(f).toFixed(0)}kg
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <div className="flex gap-1.5 border-t border-slate-900 mt-2.5 pt-2">
                   <button
@@ -226,13 +266,20 @@ export const AlliesRosterView: React.FC<AlliesRosterViewProps> = ({
                       playSound('click');
                       onInspectFollower(f.id);
                     }}
-                    className={`flex-grow py-1.5 font-bold text-[10px] uppercase rounded-lg cursor-pointer transition-all hover:scale-[1.01] text-center shadow-sm ${
-                      isCat
+                    className={`flex-grow py-1.5 font-bold text-[10px] uppercase rounded-lg cursor-pointer transition-all hover:scale-[1.01] text-center shadow-sm inline-flex items-center justify-center gap-1.5 ${
+                      isCat || isLuggage
                         ? 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950'
                         : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                     }`}
                   >
-                    Inspect & Interact 🐾
+                    {isLuggage ? (
+                      <>
+                        <LuggageIcon size={14} />
+                        <span>Open Chest &amp; Gold Vault</span>
+                      </>
+                    ) : (
+                      <span>Inspect &amp; Interact 🐾</span>
+                    )}
                   </button>
                 </div>
               </div>

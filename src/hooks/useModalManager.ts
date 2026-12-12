@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Enemy, NPC, EquipmentItem } from '../types';
+import { NPC, EquipmentItem, UnlawfulGuardTarget } from '../types';
 import { PoiType } from '../components/PoiInteractionOverlay';
 import { SanctumRelic } from '../utils/relics';
 
@@ -14,7 +14,7 @@ export function useModalManager() {
   const [isLockpickingOpen, setIsLockpickingOpen] = useState(false);
   const [isWeatherControlOpen, setIsWeatherControlOpen] = useState(false);
   const [activeLockpickingChestIndex, setActiveLockpickingChestIndex] = useState<number | null>(null);
-  const [unlawfulGuardTarget, setUnlawfulGuardTarget] = useState<{ enemy: Enemy; index: number; pathPoints: any[] } | null>(null);
+  const [unlawfulGuardTarget, setUnlawfulGuardTarget] = useState<UnlawfulGuardTarget | null>(null);
   const [activePoi, setActivePoi] = useState<PoiType | null>(null);
   const [activeDrunkNpc, setActiveDrunkNpc] = useState<NPC | null>(null);
   const [activeTravelerNpc, setActiveTravelerNpc] = useState<NPC | null>(null);

@@ -1,17 +1,19 @@
 import React from 'react';
-import { GameState, DungeonProp } from '../../types';
+import { GameState, DungeonProp, SoundCallback, LogCallback } from '../../types';
 import { handleDecorInteraction } from '../../utils/decorEngine';
 import { BASIC_MATERIALS, ELEMENTAL_CATALYSTS } from '../../utils/itemsData';
 import { getMaterialUnitWeight } from '../../utils/itemWeight';
 import { getEffectiveAttribute, generateRandomLootGear } from '../../utils/gameUtils';
 import gameConfig from '../../data/gameConfig.json';
 import { formatGameTime } from '../../utils/overworld';
+import { applyPlayerXpAndLevelUps } from '../../utils/levelUp';
+import { getRunRngState, setRunRngState, nextRunInt, runChance } from '../../engine/rules/DeterministicRng';
 
 interface UseShrineAndChestHandlersProps {
   gameState: GameState;
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
-  playSound: (sound: any) => void;
-  addLogMessage: (text: string, type?: any) => void;
+  playSound: SoundCallback;
+  addLogMessage: LogCallback;
   executeEnemiesTurn: (px: number, py: number) => void;
 }
 
@@ -45,12 +47,16 @@ export function useShrineAndChestHandlers({
     }
 
     setGameState((prev) => {
+      if (prev.rngState !== undefined) {
+        setRunRngState(prev.rngState);
+      }
+
       if (!effectType) {
         const decorRes = handleDecorInteraction(shrine);
         const { updatedProp, statChanges, logs: decorLogs, effectText, effectType: efType } = decorRes;
 
         const nextProps = (prev.dungeonProps || []).map((p) => (p.id === shrine.id ? updatedProp : p));
-        const nextStats = { ...prev.playerStats };
+        let nextStats = { ...prev.playerStats };
         const nextMats = { ...prev.inventoryMaterials };
 
         if (statChanges.hpChange) {
@@ -61,9 +67,6 @@ export function useShrineAndChestHandlers({
         }
         if (statChanges.goldChange) {
           nextStats.gold += statChanges.goldChange;
-        }
-        if (statChanges.expChange) {
-          nextStats.xp += statChanges.expChange;
         }
         if (statChanges.strChange) nextStats.str += statChanges.strChange;
         if (statChanges.intChange) nextStats.int += statChanges.intChange;
@@ -76,6 +79,16 @@ export function useShrineAndChestHandlers({
           nextMats[id] = (nextMats[id] || 0) + count;
         }
 
+        const extraLogs: string[] = [];
+        if (statChanges.expChange) {
+          const lvlRes = applyPlayerXpAndLevelUps(nextStats, statChanges.expChange);
+          nextStats = lvlRes.nextStats;
+          if (lvlRes.levelsGained > 0) {
+            playSound('levelUp');
+            extraLogs.push(...lvlRes.levelUpLogs);
+          }
+        }
+
         if (effectText) {
           const ev = new CustomEvent('spawn-game-effect', {
             detail: { x: prev.playerX, y: prev.playerY, text: effectText, type: efType },
@@ -84,12 +97,12 @@ export function useShrineAndChestHandlers({
         }
 
         const nextLogs = [...prev.logs];
-        decorLogs.forEach((msg) => {
+        [...decorLogs, ...extraLogs].forEach((msg) => {
           nextLogs.push({
-            id: `log_decor_${Date.now()}_${Math.random()}`,
+            id: `log_decor_${Date.now()}_${nextRunInt(1000, 9999)}`,
             text: msg,
             type: 'info',
-            timestamp: new Date().toLocaleTimeString().split(' ')[0],
+            timestamp: formatGameTime(prev.gameTime).timeStr,
           });
         });
 
@@ -98,6 +111,7 @@ export function useShrineAndChestHandlers({
           dungeonProps: nextProps,
           playerStats: nextStats,
           inventoryMaterials: nextMats,
+          rngState: getRunRngState(),
           logs: nextLogs,
         };
       }
@@ -268,10 +282,10 @@ export function useShrineAndChestHandlers({
       const nextLogs = [...prev.logs];
       logs.forEach((msg) => {
         nextLogs.push({
-          id: `log_shrine_${Date.now()}_${Math.random()}`,
+          id: `log_shrine_${Date.now()}_${nextRunInt(1000, 9999)}`,
           text: msg,
           type: msg.includes('[CURSE]') ? 'danger' : 'info',
-          timestamp: new Date().toLocaleTimeString().split(' ')[0],
+          timestamp: formatGameTime(prev.gameTime).timeStr,
         });
       });
 
@@ -280,6 +294,7 @@ export function useShrineAndChestHandlers({
         dungeonProps: nextProps,
         playerStats: nextStats,
         discovered: nextDiscovered,
+        rngState: getRunRngState(),
         logs: nextLogs,
       };
     });
@@ -311,6 +326,10 @@ export function useShrineAndChestHandlers({
     addLogMessage(`💰 Obtained: ${calculatedGold} Gold!${isPerfect ? ' (⭐ Perfect Lockpicking Bonus +25g)' : ''}`, 'loot');
 
     setGameState((prev) => {
+      if (prev.rngState !== undefined) {
+        setRunRngState(prev.rngState);
+      }
+
       const nextMats = { ...prev.inventoryMaterials };
       const nextCats = { ...prev.inventoryCatalysts };
 
@@ -332,8 +351,8 @@ export function useShrineAndChestHandlers({
         }
       });
 
-      if (isPerfect) {
-        const randomCat = ELEMENTAL_CATALYSTS[Math.floor(Math.random() * ELEMENTAL_CATALYSTS.length)];
+      if (isPerfect && ELEMENTAL_CATALYSTS.length > 0) {
+        const randomCat = ELEMENTAL_CATALYSTS[nextRunInt(0, ELEMENTAL_CATALYSTS.length - 1)];
         if (randomCat) {
           nextCats[randomCat.id] = (nextCats[randomCat.id] || 0) + 1;
           addLogMessage(`  ⭐ Perfect Unlock Catalyst Bonus: ${randomCat.name}!`, 'loot');
@@ -419,7 +438,7 @@ export function useShrineAndChestHandlers({
       }
 
       let nextHasTransmuter = prev.hasTransmuter;
-      if (!prev.hasTransmuter && Math.random() < 0.12) {
+      if (!prev.hasTransmuter && runChance(0.12)) {
         nextHasTransmuter = true;
         nextLogs.push({
           id: `trans_found_${Date.now()}`,
@@ -433,7 +452,7 @@ export function useShrineAndChestHandlers({
       const chestLck = getEffectiveAttribute(prev, 'lck');
       const chestLuckBonus = Math.max(0, chestLck - 10) * (gameConfig.worldRates?.equipmentDropRateBonusPerLuck ?? 0.03);
       const finalChestGearChance = Math.min(0.9, 0.3 + chestLuckBonus);
-      if (Math.random() < finalChestGearChance) {
+      if (runChance(finalChestGearChance)) {
         const gear = generateRandomLootGear(false, false, 'Chest Loot');
         nextEquip.push(gear);
         if (gear.subType === 'Amulet') {
@@ -453,9 +472,9 @@ export function useShrineAndChestHandlers({
         }
       }
 
-      if (Math.random() < 0.05) {
+      if (runChance(0.05)) {
         const recallScroll = {
-          id: `scroll_recall_town_${Date.now()}_${Math.random()}`,
+          id: `scroll_recall_town_${Date.now()}_${nextRunInt(1000, 9999)}`,
           name: 'Scroll of Recall 📜',
           type: 'scroll' as any,
           subType: 'Scroll' as any,
@@ -478,13 +497,33 @@ export function useShrineAndChestHandlers({
         });
       }
 
-      if (Math.random() < 0.1) {
+      if (runChance(0.1)) {
         nextMats['mat_skeleton_key'] = (nextMats['mat_skeleton_key'] || 0) + 1;
         nextLogs.push({
           id: `skeleton_key_chest_${Date.now()}`,
           text: `💀 [RARE LOOT DETECTED]: You found an incredibly rare Grim Skeleton Key inside the chest! This key instantly unlocks any chest.`,
           type: 'loot',
           timestamp: formatGameTime(prev.gameTime).timeStr,
+        });
+      }
+
+      const { nextStats, levelsGained, levelUpLogs } = applyPlayerXpAndLevelUps(
+        {
+          ...prev.playerStats,
+          gold: prev.playerStats.gold + calculatedGold,
+        },
+        40
+      );
+
+      if (levelsGained > 0) {
+        playSound('levelUp');
+        levelUpLogs.forEach((msg) => {
+          nextLogs.push({
+            id: `lvl_chest_${Date.now()}_${nextRunInt(1000, 9999)}`,
+            text: msg,
+            type: 'loot',
+            timestamp: formatGameTime(prev.gameTime).timeStr,
+          });
         });
       }
 
@@ -497,12 +536,9 @@ export function useShrineAndChestHandlers({
         activeEscapeAlarm: nextActiveEscapeAlarm,
         factionReputation: nextFactionReputation,
         hasTransmuter: nextHasTransmuter,
+        rngState: getRunRngState(),
         logs: nextLogs,
-        playerStats: {
-          ...prev.playerStats,
-          gold: prev.playerStats.gold + calculatedGold,
-          xp: prev.playerStats.xp + 40,
-        },
+        playerStats: nextStats,
       };
     });
 

@@ -121,6 +121,9 @@ export function readPlayStats(): PlayStats {
 
 function writePlayStats(stats: PlayStats): void {
   setCookie(COOKIE_NAME, JSON.stringify(stats), COOKIE_MAX_AGE_DAYS);
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('dcr-play-stats-updated', { detail: stats }));
+  }
 }
 
 /**

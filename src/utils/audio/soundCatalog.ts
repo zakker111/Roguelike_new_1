@@ -25,7 +25,7 @@ export { SOUND_CATALOG, SOUND_SYNTH_PRESETS };
  * - Distance <= maxDistance scales volume with quadratic falloff and applies stereo panning.
  */
 export function playSound(
-  type: SoundType,
+  type: SoundType | string,
   options?: PlaySoundOptions | number
 ) {
   const ctx = getAudioContext();

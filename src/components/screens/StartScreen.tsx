@@ -4,6 +4,14 @@ import { readPlayStats, recordGameStart, type PlayStats } from '../../utils/anal
 
 export interface StartScreenProps {
   onStartNewGame: () => void;
+  savedRunSummary?: {
+    level: number;
+    depth: number;
+    turnsPlayed: number;
+    gold: number;
+    timestamp?: number;
+  } | null;
+  onContinueSavedGame?: () => void;
 }
 
 const fmtDate = (iso: string) => {
@@ -15,18 +23,34 @@ const fmtDate = (iso: string) => {
   }
 };
 
-export const StartScreen: React.FC<StartScreenProps> = ({ onStartNewGame }) => {
+export const StartScreen: React.FC<StartScreenProps> = ({
+  onStartNewGame,
+  savedRunSummary,
+  onContinueSavedGame,
+}) => {
   const [stats, setStats] = useState<PlayStats | null>(null);
 
-  // Read the play-tracking cookie every time the start screen mounts.
+  // Read the play-tracking cookie on mount and refresh whenever App records the visit.
   useEffect(() => {
     setStats(readPlayStats());
+    const onUpdate = (ev: Event) => {
+      const detail = (ev as CustomEvent<PlayStats>).detail;
+      setStats(detail || readPlayStats());
+    };
+    window.addEventListener('dcr-play-stats-updated', onUpdate);
+    return () => window.removeEventListener('dcr-play-stats-updated', onUpdate);
   }, []);
 
   // Handle "DESCEND": bump the cookie (times played + last played), then start the run.
   const handleDescend = () => {
     setStats(recordGameStart());
     onStartNewGame();
+  };
+
+  const handleContinue = () => {
+    if (!onContinueSavedGame) return;
+    setStats(recordGameStart());
+    onContinueSavedGame();
   };
 
   return (
@@ -47,13 +71,33 @@ export const StartScreen: React.FC<StartScreenProps> = ({ onStartNewGame }) => {
           Gather Mithril, Obsidian blocks, and elemental crystals on the floor to construct fully custom physical properties.
         </p>
 
+        {savedRunSummary && onContinueSavedGame && (
+          <div className="mb-3 space-y-1.5">
+            <button
+              id="continue-saved-btn"
+              onClick={handleContinue}
+              className="w-full py-3.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold tracking-wide rounded-xl cursor-pointer transition-all shadow-lg hover:shadow-emerald-500/15 flex items-center justify-center gap-2 font-sans active:scale-[0.98]"
+            >
+              <Play className="w-4 h-4" />
+              <span>CONTINUE SAVED EXPEDITION (LVL {savedRunSummary.level})</span>
+            </button>
+            <p className="text-[10px] text-emerald-300/80 font-mono">
+              {savedRunSummary.depth > 0 ? `Depth ${savedRunSummary.depth}F` : 'Overworld Surface'} &bull; Turn {savedRunSummary.turnsPlayed} &bull; {savedRunSummary.gold} Gold
+            </p>
+          </div>
+        )}
+
         <button
           id="start-running-btn"
           onClick={handleDescend}
-          className="w-full py-3.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold tracking-wide rounded-xl cursor-pointer transition-all shadow-lg hover:shadow-amber-500/10 flex items-center justify-center gap-2 font-sans active:scale-[0.98]"
+          className={`w-full py-3.5 ${
+            savedRunSummary && onContinueSavedGame
+              ? 'bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30'
+              : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg hover:shadow-amber-500/10'
+          } text-xs font-semibold tracking-wide rounded-xl cursor-pointer transition-all flex items-center justify-center gap-2 font-sans active:scale-[0.98]`}
         >
           <Play className="w-4 h-4" />
-          <span>DESCEND THE FORGE CHAMBERS</span>
+          <span>{savedRunSummary && onContinueSavedGame ? 'START NEW EXPEDITION' : 'DESCEND THE FORGE CHAMBERS'}</span>
         </button>
 
         {/* Play-tracking cookie summary (times played, last played, where you came from) */}

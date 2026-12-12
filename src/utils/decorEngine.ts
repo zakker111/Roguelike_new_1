@@ -1,5 +1,6 @@
 import { TileType, DungeonProp } from '../types/map';
 import decorData from '../data/decorTemplates.json';
+import { nextRunInt, nextRunRandom } from '../engine/rules/DeterministicRng';
 
 export interface DecorTemplate {
   type: string;
@@ -14,26 +15,31 @@ export interface DecorTemplate {
 /**
  * Generate 25-35 atmospheric, interactive decor items for dungeon floors.
  */
-export function generateDungeonDecorProps(map: TileType[][], depth: number): DungeonProp[] {
+export function generateDungeonDecorProps(
+  map: TileType[][],
+  depth: number,
+  rngFloat: () => number = nextRunRandom
+): DungeonProp[] {
   const propsList: DungeonProp[] = [];
   const height = map.length;
   const width = map[0]?.length || 0;
 
   const dungeonTemplates = decorData.dungeon as DecorTemplate[];
-  const decorCount = 20 + Math.floor(Math.random() * 12); // 20-31 props per floor
+  const decorCount = 20 + Math.floor(rngFloat() * 12); // 20-31 props per floor
   let attempts = 0;
+  let seq = 0;
 
   while (propsList.length < decorCount && attempts < 2000) {
     attempts++;
-    const rx = Math.floor(Math.random() * width);
-    const ry = Math.floor(Math.random() * height);
+    const rx = Math.floor(rngFloat() * width);
+    const ry = Math.floor(rngFloat() * height);
 
     if (map[ry]?.[rx] === TileType.Floor) {
       const isOccupied = propsList.some(p => p.x === rx && p.y === ry);
       if (!isOccupied) {
-        const template = dungeonTemplates[Math.floor(Math.random() * dungeonTemplates.length)];
+        const template = dungeonTemplates[Math.floor(rngFloat() * dungeonTemplates.length)];
         propsList.push({
-          id: `dec_dung_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          id: `dec_dung_${depth}_${seq++}_${rx}_${ry}`,
           x: rx,
           y: ry,
           char: template.char,
@@ -55,7 +61,11 @@ export function generateDungeonDecorProps(map: TileType[][], depth: number): Dun
 /**
  * Generate interactive decor props for town building interiors and outdoor squares.
  */
-export function generateTownHouseDecorProps(map: TileType[][], buildingType: string = 'general'): DungeonProp[] {
+export function generateTownHouseDecorProps(
+  map: TileType[][],
+  buildingType: string = 'general',
+  rngFloat: () => number = nextRunRandom
+): DungeonProp[] {
   const propsList: DungeonProp[] = [];
   const height = map.length;
   const width = map[0]?.length || 0;
@@ -76,21 +86,22 @@ export function generateTownHouseDecorProps(map: TileType[][], buildingType: str
     selectedTemplates = townTemplates.filter(t => ['bookshelf', 'fireplace', 'herb_pot'].includes(t.type));
   }
 
-  const propCount = 3 + Math.floor(Math.random() * 4);
+  const propCount = 3 + Math.floor(rngFloat() * 4);
   let attempts = 0;
+  let seq = 0;
 
   while (propsList.length < propCount && attempts < 500) {
     attempts++;
-    const rx = Math.floor(Math.random() * (width - 2)) + 1;
-    const ry = Math.floor(Math.random() * (height - 2)) + 1;
+    const rx = Math.floor(rngFloat() * Math.max(1, width - 2)) + 1;
+    const ry = Math.floor(rngFloat() * Math.max(1, height - 2)) + 1;
 
     const currentTile = map[ry]?.[rx];
     if (currentTile === TileType.Floor || currentTile === TileType.Path) {
       const isOccupied = propsList.some(p => p.x === rx && p.y === ry);
       if (!isOccupied) {
-        const template = selectedTemplates[Math.floor(Math.random() * selectedTemplates.length)] || townTemplates[0];
+        const template = selectedTemplates[Math.floor(rngFloat() * selectedTemplates.length)] || townTemplates[0];
         propsList.push({
-          id: `dec_town_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          id: `dec_town_${seq++}_${rx}_${ry}`,
           x: rx,
           y: ry,
           char: template.char,
@@ -112,26 +123,30 @@ export function generateTownHouseDecorProps(map: TileType[][], buildingType: str
 /**
  * Generate ancient ruin & overworld POI decor items.
  */
-export function generateRuinsDecorProps(map: TileType[][]): DungeonProp[] {
+export function generateRuinsDecorProps(
+  map: TileType[][],
+  rngFloat: () => number = nextRunRandom
+): DungeonProp[] {
   const propsList: DungeonProp[] = [];
   const height = map.length;
   const width = map[0]?.length || 0;
 
   const ruinTemplates = decorData.ruins as DecorTemplate[];
-  const propCount = 4 + Math.floor(Math.random() * 4);
+  const propCount = 4 + Math.floor(rngFloat() * 4);
   let attempts = 0;
+  let seq = 0;
 
   while (propsList.length < propCount && attempts < 500) {
     attempts++;
-    const rx = Math.floor(Math.random() * width);
-    const ry = Math.floor(Math.random() * height);
+    const rx = Math.floor(rngFloat() * width);
+    const ry = Math.floor(rngFloat() * height);
 
     if (map[ry]?.[rx] === TileType.Floor || map[ry]?.[rx] === TileType.Grass) {
       const isOccupied = propsList.some(p => p.x === rx && p.y === ry);
       if (!isOccupied) {
-        const template = ruinTemplates[Math.floor(Math.random() * ruinTemplates.length)];
+        const template = ruinTemplates[Math.floor(rngFloat() * ruinTemplates.length)];
         propsList.push({
-          id: `dec_ruin_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          id: `dec_ruin_${seq++}_${rx}_${ry}`,
           x: rx,
           y: ry,
           char: template.char,
@@ -185,7 +200,7 @@ export function handleDecorInteraction(prop: DungeonProp): InteractionResult {
   const type = prop.type || prop.interaction || '';
 
   if (type === 'sarcophagus' || type === 'search_tomb') {
-    const gold = Math.floor(Math.random() * 60) + 35;
+    const gold = nextRunInt(35, 94);
     result.statChanges.goldChange = gold;
     result.statChanges.addMaterial = { id: 'mat_iron', count: 1 };
     result.logs.push(`⚰️ [TOMB]: You pry open the ancient marble sarcophagus. Discovered ${gold} ancient Gold coins and iron filings!`);
@@ -198,7 +213,7 @@ export function handleDecorInteraction(prop: DungeonProp): InteractionResult {
     result.effectText = `🗡️ +2 IRON INGOTS`;
     result.effectType = 'loot';
   } else if (type === 'bookshelf' || type === 'read_tome' || type === 'read_chronicle') {
-    result.statChanges.expChange = 30;
+    result.statChanges.expChange = 35;
     result.statChanges.intChange = 1;
     result.logs.push(`📚 [KNOWLEDGE]: You study the ancient lore tomes. Your mind sharpens! Gained +35 XP and permanent +1 Intellect.`);
     result.effectText = `🧠 +1 INT / +35 XP`;
@@ -210,7 +225,7 @@ export function handleDecorInteraction(prop: DungeonProp): InteractionResult {
     result.effectText = `🍷 +25 HP`;
     result.effectType = 'heal';
   } else if (type === 'bone_pile' || type === 'search_bones') {
-    const gold = Math.floor(Math.random() * 25) + 10;
+    const gold = nextRunInt(10, 34);
     result.statChanges.goldChange = gold;
     result.logs.push(`☠️ [BONES]: You rummage through the skeleton pile. Found ${gold} leftover Gold coins.`);
     result.effectText = `🪙 +${gold} GOLD`;
@@ -237,7 +252,7 @@ export function handleDecorInteraction(prop: DungeonProp): InteractionResult {
     result.effectText = `🛡️ BLESSING`;
     result.effectType = 'heal';
   } else if (type === 'relic_chest' || type === 'open_relic_chest') {
-    const gold = Math.floor(Math.random() * 80) + 60;
+    const gold = nextRunInt(60, 139);
     result.statChanges.goldChange = gold;
     result.statChanges.addMaterial = { id: 'solstice_petals', count: 2 };
     result.logs.push(`📦 [RELIC]: You pop open the overgrown relic coffer! Obtained ${gold} Gold and rare Solstice Petals!`);
@@ -250,7 +265,7 @@ export function handleDecorInteraction(prop: DungeonProp): InteractionResult {
     result.effectText = `🪵 +3 WOOD`;
     result.effectType = 'loot';
   } else if (type === 'open_vault_chest' || type === 'vault_chest') {
-    const gold = Math.floor(Math.random() * 80) + 120;
+    const gold = nextRunInt(120, 199);
     result.statChanges.goldChange = gold;
     result.statChanges.expChange = 75;
     result.statChanges.addMaterial = { id: 'mat_refined_iron', count: 2 };
@@ -258,7 +273,7 @@ export function handleDecorInteraction(prop: DungeonProp): InteractionResult {
     result.effectText = `👑 +${gold} GOLD / REFINED IRON`;
     result.effectType = 'loot';
   } else if (type === 'search_crate' || type === 'crate') {
-    const gold = Math.floor(Math.random() * 40) + 40;
+    const gold = nextRunInt(40, 79);
     result.statChanges.goldChange = gold;
     result.statChanges.expChange = 25;
     result.statChanges.addMaterial = { id: 'mat_tempered_scrap', count: 2 };

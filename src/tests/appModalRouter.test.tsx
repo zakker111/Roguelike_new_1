@@ -6,11 +6,37 @@ if (typeof (globalThis as any).window === 'undefined') {
   (globalThis as any).CustomEvent = class CustomEvent { constructor() {} };
 }
 
+import React from 'react';
+import { Writable } from 'node:stream';
 import { describe, it, expect, vi, beforeAll } from 'vitest';
-import { renderToString } from 'react-dom/server';
+import { renderToPipeableStream } from 'react-dom/server';
 import { AppModalRouter } from '../components/modals/AppModalRouter';
 import { createNewGameRun } from '../utils/gameStateFactory';
 import { initCustomRegistries } from '../utils/customRegistryInit';
+
+function renderAsyncToString(element: React.ReactElement): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    const writable = new Writable({
+      write(chunk, _encoding, callback) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        callback();
+      },
+    });
+    const { pipe } = renderToPipeableStream(element, {
+      onAllReady() {
+        pipe(writable);
+      },
+      onError(err) {
+        reject(err);
+      },
+    });
+    writable.on('finish', () => {
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    writable.on('error', reject);
+  });
+}
 
 describe('AppModalRouter Component', () => {
   beforeAll(() => {
@@ -67,33 +93,33 @@ describe('AppModalRouter Component', () => {
     handleRecallTeleport: vi.fn(),
   };
 
-  it('renders without crashing when all modal flags are false', () => {
-    const html = renderToString(<AppModalRouter {...defaultProps} />);
+  it('renders without crashing when all modal flags are false', async () => {
+    const html = await renderAsyncToString(<AppModalRouter {...defaultProps} />);
     expect(html).toBeDefined();
   });
 
-  it('renders HelpOverlay when isHelpOpen is true', () => {
-    const html = renderToString(<AppModalRouter {...defaultProps} isHelpOpen={true} />);
+  it('renders HelpOverlay when isHelpOpen is true', async () => {
+    const html = await renderAsyncToString(<AppModalRouter {...defaultProps} isHelpOpen={true} />);
     expect(html).toMatch(/Keyboard Controls|Guide|Help/i);
   });
 
-  it('renders BestiaryOverlay when isBestiaryOpen is true', () => {
-    const html = renderToString(<AppModalRouter {...defaultProps} isBestiaryOpen={true} />);
+  it('renders BestiaryOverlay when isBestiaryOpen is true', async () => {
+    const html = await renderAsyncToString(<AppModalRouter {...defaultProps} isBestiaryOpen={true} />);
     expect(html).toMatch(/Bestiary/i);
   });
 
-  it('renders SleepOverlay when isSleepOpen is true', () => {
-    const html = renderToString(<AppModalRouter {...defaultProps} isSleepOpen={true} />);
+  it('renders SleepOverlay when isSleepOpen is true', async () => {
+    const html = await renderAsyncToString(<AppModalRouter {...defaultProps} isSleepOpen={true} />);
     expect(html).toMatch(/Sleep|Rest|Camp/i);
   });
 
-  it('renders GodPanelOverlay when isGodPanelOpen is true', () => {
-    const html = renderToString(<AppModalRouter {...defaultProps} isGodPanelOpen={true} />);
+  it('renders GodPanelOverlay when isGodPanelOpen is true', async () => {
+    const html = await renderAsyncToString(<AppModalRouter {...defaultProps} isGodPanelOpen={true} />);
     expect(html).toMatch(/Developer|Sovereign|Cheats|God/i);
   });
 
-  it('renders GmPanelOverlay when isGmPanelOpen is true', () => {
-    const html = renderToString(<AppModalRouter {...defaultProps} isGmPanelOpen={true} />);
+  it('renders GmPanelOverlay when isGmPanelOpen is true', async () => {
+    const html = await renderAsyncToString(<AppModalRouter {...defaultProps} isGmPanelOpen={true} />);
     expect(html).toMatch(/Game Master|Storyteller|Chaos/i);
   });
 });

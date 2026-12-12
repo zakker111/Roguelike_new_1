@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { Swords, Compass, Volume2, VolumeX, Sliders, HelpCircle, ShieldAlert, Sparkles, LogOut, Radio, Palette, Activity } from 'lucide-react';
-import { GameState } from '../types';
+import React, { useState, useRef, useEffect } from 'react';
+import { Swords, Compass, Volume2, VolumeX, Sliders, HelpCircle, ShieldAlert, Sparkles, LogOut, Radio, Palette, Activity, Save, Download } from 'lucide-react';
+import { GameState, AppTabSetter, SoundCallback } from '../types';
 import { calculateWorldThreatTier, getThreatTierInfo } from '../utils/worldThreat';
 import { hybridGraphicsEngine } from '../canvas/HybridGraphicsEngine';
 import { entityInterpolationManager } from '../canvas/entityInterpolationManager';
@@ -22,11 +22,13 @@ interface AppHeaderBarProps {
   setIsHelpOpen: (open: boolean) => void;
   setIsWorldThreatOpen?: (open: boolean) => void;
   setIsWorldMapOpen?: (open: boolean) => void;
-  playSound: (sound: string) => void;
-  setActiveTab: (tab: any) => void;
+  playSound: SoundCallback;
+  setActiveTab: AppTabSetter;
   setIsGodPanelOpen: (open: boolean) => void;
   setIsGmPanelOpen: (open: boolean) => void;
   setIsGameOver: (gameOver: boolean) => void;
+  onSaveGame?: () => boolean | void;
+  onExportSave?: () => void;
 }
 
 export const AppHeaderBar: React.FC<AppHeaderBarProps> = ({
@@ -49,9 +51,29 @@ export const AppHeaderBar: React.FC<AppHeaderBarProps> = ({
   playSound,
   setIsGodPanelOpen,
   setIsGmPanelOpen,
-  setIsGameOver
+  setIsGameOver,
+  onSaveGame,
+  onExportSave
 }) => {
   const [, setGraphicsTick] = useState(0);
+  const [justSaved, setJustSaved] = useState(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, []);
+
+  const handleSaveClick = () => {
+    if (!onSaveGame) return;
+    const result = onSaveGame();
+    if (result !== false) {
+      setJustSaved(true);
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(() => setJustSaved(false), 1800);
+    }
+  };
   const threatTier = calculateWorldThreatTier(gameState.playerStats, gameState.chaosScore);
   const threatInfo = getThreatTierInfo(threatTier);
 
@@ -320,6 +342,33 @@ export const AppHeaderBar: React.FC<AppHeaderBarProps> = ({
               <Sparkles className="w-3 h-3 text-amber-400" />
               <span>Dev</span>
             </button>
+
+            {/* Manual Save & Export Backup */}
+            {onSaveGame && (
+              <button
+                id="header-save-btn"
+                onClick={handleSaveClick}
+                className={`px-2 py-1 text-[10px] rounded-lg border flex items-center gap-1 cursor-pointer font-bold transition-all ${
+                  justSaved
+                    ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                    : 'bg-slate-950/60 hover:bg-slate-800 text-sky-300 border-sky-500/30'
+                }`}
+                title="Save Progress to Browser Storage"
+              >
+                <Save className="w-3 h-3" />
+                <span>{justSaved ? 'Saved!' : 'Save'}</span>
+              </button>
+            )}
+            {onExportSave && (
+              <button
+                id="header-export-save-btn"
+                onClick={onExportSave}
+                className="p-1.5 bg-slate-950/60 hover:bg-slate-800 text-slate-300 hover:text-sky-300 rounded-lg border border-slate-800 transition-colors cursor-pointer"
+                title="Download JSON Save Backup"
+              >
+                <Download className="w-3.5 h-3.5" />
+              </button>
+            )}
 
             {/* GM Metrics Panel */}
             <button

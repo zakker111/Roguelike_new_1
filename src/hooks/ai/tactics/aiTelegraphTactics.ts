@@ -6,6 +6,7 @@
 import { EnemyType } from '../../../types';
 import { isPlayerInvincible } from '../../../utils/invincibility';
 import { AITacticContext, AITacticResult, safeDispatchEffect } from './types';
+import { runChance } from '../../../engine/rules/DeterministicRng';
 
 /**
  * AI Strategy: Telegraphed Attack Resolution & Windup Mechanics.
@@ -119,7 +120,7 @@ export function checkTelegraphWindup(ctx: AITacticContext): AITacticResult | nul
 
   const telegraphChance = isHeavy ? 0.35 : 0.18;
 
-  if (!e.telegraphedAttack && Math.random() < telegraphChance) {
+  if (!e.telegraphedAttack && runChance(telegraphChance)) {
     const atkName = e.isBoss ? 'Sunder Titan Slam' : isHeavy ? 'Brutal Heavy Cleave' : 'Heavy Ground Strike';
     e.telegraphedAttack = {
       targetX: px,

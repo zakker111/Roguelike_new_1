@@ -4,6 +4,7 @@
  */
 
 import { EquipmentItem, WeaponBaseType } from '../../types';
+import { nextRunInt } from '../../engine/rules/DeterministicRng';
 
 export const FACTION_SPOILS_ITEMS: Record<string, EquipmentItem> = {
   orc_goreaxe_cleaver: {
@@ -126,7 +127,7 @@ export function getFactionSpoilsItem(id: string): EquipmentItem | undefined {
 export function getRandomFactionSpoils(faction?: string): EquipmentItem {
   if (faction === 'orc_clan' || faction === 'orcs') {
     const orcPool = ['orc_goreaxe_cleaver', 'orc_spiked_buckler'];
-    const chosen = orcPool[Math.floor(Math.random() * orcPool.length)];
+    const chosen = orcPool[nextRunInt(0, orcPool.length - 1)];
     return getFactionSpoilsItem(chosen)!;
   }
   if (faction === 'outlaws' || faction === 'bandits') {
@@ -140,6 +141,6 @@ export function getRandomFactionSpoils(faction?: string): EquipmentItem {
   }
 
   const allKeys = Object.keys(FACTION_SPOILS_ITEMS);
-  const randomKey = allKeys[Math.floor(Math.random() * allKeys.length)];
+  const randomKey = allKeys[nextRunInt(0, allKeys.length - 1)];
   return getFactionSpoilsItem(randomKey)!;
 }

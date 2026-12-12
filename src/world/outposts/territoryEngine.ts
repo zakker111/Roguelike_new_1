@@ -11,6 +11,7 @@ import type {
 } from '../../types/worldEvents';
 import { createOutpostQuartermaster } from './outpostQuartermaster';
 import { eventBus } from '../../events/core/EventBus';
+import { runChance } from '../../engine/rules/DeterministicRng';
 
 export function getFactionDisplayName(faction: FactionId): string {
   switch (faction) {
@@ -80,11 +81,11 @@ export function rollWorldEventSiege(
   let attacker: FactionId = 'bandits';
 
   if (currentController === 'vanguard') {
-    attacker = Math.random() < 0.6 ? 'syndicate' : 'bandits';
+    attacker = runChance(0.6) ? 'syndicate' : 'bandits';
   } else if (currentController === 'syndicate') {
-    attacker = Math.random() < 0.6 ? 'vanguard' : 'bandits';
+    attacker = runChance(0.6) ? 'vanguard' : 'bandits';
   } else {
-    attacker = Math.random() < 0.5 ? 'vanguard' : 'syndicate';
+    attacker = runChance(0.5) ? 'vanguard' : 'syndicate';
   }
 
   return {

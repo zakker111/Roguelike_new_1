@@ -11,6 +11,22 @@ import { emitAggregatedDamageFloater, checkTacticalCaravanVictory } from './aiCo
 import { appendBoundedLogs } from '../../utils/logBuffer';
 import { ChunkBackgroundCache } from '../../canvas/chunkBackgroundCache';
 import { QuestEngine } from '../../engine/quests';
+import { scheduleTurnActors } from './turnScheduler';
+import {
+  getRunRngState,
+  setRunRngState,
+  nextRunInt,
+  runChance,
+} from '../../engine/rules/DeterministicRng';
+import {
+  isLuggageFollower,
+  isLuggageBoss,
+  isLuggageBossSubdued,
+  subdueLuggageBossToCompanion,
+  LUGGAGE_LOW_HP_RATIO,
+} from '../../utils/luggageCompanion';
+import { processFollowerPassiveRegenAndAutoHeal } from '../../utils/followerCare';
+import { applyPlayerXpAndLevelUps } from '../../utils/levelUp';
 
 export function useEnemyAI({
   setGameState,
@@ -22,6 +38,9 @@ export function useEnemyAI({
   const executeEnemiesTurn = useCallback((px: number, py: number) => {
     setGameState((prev) => {
       try {
+        if (prev.rngState !== undefined) {
+          setRunRngState(prev.rngState);
+        }
         // 1. Resolve Player Status Effects, Environment, Weather, Seasons, and Roaming Monster Spawns
         const envRes = resolvePlayerStatusAndEnvironment(prev, px, py, hasEquippedTrait);
       let {
@@ -77,13 +96,13 @@ export function useEnemyAI({
 
       // 3. Tavern Brawl Random Encounters
       const nextTurnsPlayed = updatedStats.turnsPlayed;
-      if (prev.isOverworld && nextTurnsPlayed % 160 === 0 && Math.random() < 0.15) {
-        const eventId = Math.floor(Math.random() * 5);
+      if (prev.isOverworld && nextTurnsPlayed % 160 === 0 && runChance(0.15)) {
+        const eventId = nextRunInt(0, 4);
         if (eventId === 0) {
-          const brawlX = 20 + Math.floor(Math.random() * 5);
-          const brawlY = 4 + Math.floor(Math.random() * 3);
+          const brawlX = nextRunInt(20, 24);
+          const brawlY = nextRunInt(4, 6);
           nextEnemies.push({
-            id: `brawler_${Date.now()}`,
+            id: `brawler_${nextTurnsPlayed}_${brawlX}_${brawlY}`,
             name: "Drunk Brawler (Bandit)",
             char: "B",
             color: "#f43f5e",
@@ -118,7 +137,56 @@ export function useEnemyAI({
 
       // Helper to apply damage to an enemy and synchronously update both nextEnemies, updatedEnemiesList, and followers
       const applyDamageToEnemy = (target: Enemy, damage: number): boolean => {
-        target.hp -= damage;
+        if (target.isFollower && isLuggageFollower(target)) {
+          target.hp = Math.max(1, target.hp - damage);
+          const ne = nextEnemies.find(item => item.id === target.id);
+          if (ne) ne.hp = target.hp;
+          const ue = updatedEnemiesList.find(item => item.id === target.id);
+          if (ue) ue.hp = target.hp;
+          const fol = nextFollowers.find(f => f.id === target.followerId || (Boolean(target.id) && Boolean(f.id) && target.id.includes(f.id)));
+          if (fol) {
+            fol.hp = Math.max(1, target.hp);
+          }
+          if (target.hp <= Math.max(1, Math.floor((target.maxHp || 140) * LUGGAGE_LOW_HP_RATIO)) && target.state !== EnemyState.Retreating) {
+            target.state = EnemyState.Retreating;
+            if (ne) ne.state = EnemyState.Retreating;
+            if (ue) ue.state = EnemyState.Retreating;
+            staticLogs.push(`🧳💨 [LUGGAGE FLEEING]: Rattled by heavy blows, The Luggage snaps shut and bolts out of combat on a blur of tiny legs!`);
+          }
+          return false; // The Luggage cannot die
+        }
+
+        const nextHp = target.hp - damage;
+        if (isLuggageBoss(target) && isLuggageBossSubdued({ ...target, hp: nextHp })) {
+          const subdued = subdueLuggageBossToCompanion(target, nextFollowers, updatedStats.level);
+          if (subdued) {
+            nextFollowers.push(subdued.follower);
+            staticLogs.push(subdued.logText);
+            const lvlRes = applyPlayerXpAndLevelUps(
+              { ...updatedStats, hp: playerHp, mp: playerMp },
+              subdued.xpReward
+            );
+            updatedStats = lvlRes.nextStats;
+            playerHp = lvlRes.nextStats.hp;
+            playerMp = lvlRes.nextStats.mp;
+            if (lvlRes.levelsGained > 0) {
+              staticLogs.push(...lvlRes.levelUpLogs);
+              playSound('levelUp');
+            }
+            const ueIndex = updatedEnemiesList.findIndex(item => item.id === target.id);
+            if (ueIndex !== -1) {
+              updatedEnemiesList[ueIndex] = subdued.allyEnemy;
+            }
+            const neIdx = nextEnemies.findIndex(item => item.id === target.id);
+            if (neIdx !== -1) {
+              nextEnemies[neIdx] = subdued.allyEnemy;
+            }
+            target.hp = subdued.allyEnemy.hp;
+            return false;
+          }
+        }
+
+        target.hp = nextHp;
         const ne = nextEnemies.find(item => item.id === target.id);
         if (ne) ne.hp = target.hp;
         const ueIndex = updatedEnemiesList.findIndex(item => item.id === target.id);
@@ -159,15 +227,16 @@ export function useEnemyAI({
                                 '#dc2626';
 
           nextCorpses.push({
-            id: `corpse_${target.id}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+            id: `corpse_${target.id}_${nextTurnsPlayed}_${target.x}_${target.y}`,
             x: target.x,
             y: target.y,
             char: '%',
             color: corpseColor,
-            name: `${target.name} (Fallen Combatant)`
+            name: `${target.name} (Fallen Combatant)`,
+            type: target.isFollower ? 'follower' : target.isAnimal ? 'animal' : 'enemy',
           });
           nextSplatters.push({
-            id: `splatter_skirmish_${target.id}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+            id: `splatter_skirmish_${target.id}_${nextTurnsPlayed}_${target.x}_${target.y}`,
             x: target.x,
             y: target.y,
             intensity: 3,
@@ -175,12 +244,12 @@ export function useEnemyAI({
           });
 
           // Drop battlefield debris / loot pile from clash
-          const droppedGold = Math.floor(Math.random() * 8) + 3;
+          const droppedGold = nextRunInt(3, 10);
           const factionScrap = target.faction === 'orc_clans' ? 'iron_scrap' :
                                target.faction === 'outlaw_bandits' ? 'lockpick_salvage' :
                                target.isAnimal ? 'raw_meat' : 'scrap_metal';
           nextLootPiles.push({
-            id: `debris_${target.id}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+            id: `debris_${target.id}_${nextTurnsPlayed}_${target.x}_${target.y}`,
             x: target.x,
             y: target.y,
             gold: droppedGold,
@@ -191,7 +260,7 @@ export function useEnemyAI({
         } else if (target.hp <= Math.max(4, Math.round(target.maxHp * 0.25))) {
           // Wounded survivors from skirmishes can panic or surrender amidst the debris
           if (target.faction && target.state !== EnemyState.Fleeing && target.state !== EnemyState.Surrendered) {
-            target.state = Math.random() < 0.5 ? EnemyState.Surrendered : EnemyState.Fleeing;
+            target.state = runChance(0.5) ? EnemyState.Surrendered : EnemyState.Fleeing;
             if (ne) ne.state = target.state;
             if (ueIndex !== -1) updatedEnemiesList[ueIndex].state = target.state;
           }
@@ -199,105 +268,153 @@ export function useEnemyAI({
         return target.hp <= 0;
       };
 
+      const turnSchedule = scheduleTurnActors(
+        {
+          activeFoodBuff: nextFoodBuff,
+          playerStats: updatedStats,
+          playerTurnEnergy: prev.playerTurnEnergy,
+        },
+        nextEnemies
+      );
+
       for (let i = 0; i < nextEnemies.length; i++) {
-        const e = { ...nextEnemies[i] };
-        if (e.hp <= 0) {
+        let currentEnemy: Enemy | null = {
+          ...nextEnemies[i],
+          energy: turnSchedule.energiesByIndex[i] ?? 0,
+        };
+        if (currentEnemy.hp <= 0) {
           continue;
         }
 
-        if (e.isFollower) {
-          // Process Follower Turn
-          const folRes = processFollowerTurn({
-            e,
-            i,
-            px,
-            py,
-            prev,
-            nextGuardsHostile,
-            nextEnemies,
-            updatedEnemiesList,
-            updatedStats,
-            nextDefeatedCounts,
-            staticLogs,
-            playSound,
-            applyDamageToEnemy,
-          });
-          nextDefeatedCounts = folRes.nextDefeatedCounts;
-          updatedEnemiesList.push(folRes.e);
-        } else if (e.isTownGuard && !nextGuardsHostile) {
-          // Process Town Guard Turn
-          const guardRes = processTownGuardTurn({
-            e,
-            i,
-            px,
-            py,
-            prev,
-            nextEnemies,
-            updatedEnemiesList,
-            nextDefeatedCounts,
-            staticLogs,
-            playSound,
-            applyDamageToEnemy,
-          });
-          nextDefeatedCounts = guardRes.nextDefeatedCounts;
-          updatedEnemiesList.push(guardRes.e);
-        } else {
-          // Process Hostile Monster Turn
-          const hostileRes = processHostileTurn({
-            e,
-            i,
-            px,
-            py,
-            playerHp,
-            prev,
-            nextGuardsHostile,
-            nextEnemies,
-            updatedEnemiesList,
-            updatedStats,
-            nextArmor,
-            nextHelmet,
-            nextGloves,
-            nextBoots,
-            nextShield,
-            activeScars,
-            updatedEffects,
-            nextCaravanTravel,
-            nextDefeatedCounts,
-            incomingPlayerDamage,
-            incomingPlayerHits,
-            hadPlayerCrit,
-            hadPlayerBrace,
-            lastAttackerX,
-            lastAttackerY,
-            staticLogs,
-            playSound,
-            applyDamageToEnemy,
-          });
+        const actionCount = turnSchedule.actionCountsByIndex[i] ?? 1;
+        if (actionCount <= 0) {
+          nextEnemies[i] = currentEnemy;
+          updatedEnemiesList.push(currentEnemy);
+          continue;
+        }
 
-          playerHp = hostileRes.playerHp;
-          nextArmor = hostileRes.nextArmor;
-          nextHelmet = hostileRes.nextHelmet;
-          nextGloves = hostileRes.nextGloves;
-          nextBoots = hostileRes.nextBoots;
-          nextShield = hostileRes.nextShield;
-          activeScars = hostileRes.activeScars;
-          updatedEffects = hostileRes.updatedEffects;
-          nextCaravanTravel = hostileRes.nextCaravanTravel;
-          nextDefeatedCounts = hostileRes.nextDefeatedCounts;
-          incomingPlayerDamage = hostileRes.incomingPlayerDamage;
-          incomingPlayerHits = hostileRes.incomingPlayerHits;
-          hadPlayerCrit = hostileRes.hadPlayerCrit;
-          hadPlayerBrace = hostileRes.hadPlayerBrace;
-          lastAttackerX = hostileRes.lastAttackerX;
-          lastAttackerY = hostileRes.lastAttackerY;
-
-          if (hostileRes.e) {
-            updatedEnemiesList.push(hostileRes.e);
+        for (let act = 0; act < actionCount; act++) {
+          if (!currentEnemy || currentEnemy.hp <= 0) {
+            break;
           }
+
+          if (currentEnemy.isFollower) {
+            // Process Follower Turn
+            const folRes = processFollowerTurn({
+              e: currentEnemy,
+              i,
+              px,
+              py,
+              prev,
+              nextGuardsHostile,
+              nextEnemies,
+              updatedEnemiesList,
+              updatedStats,
+              nextDefeatedCounts,
+              staticLogs,
+              playSound,
+              applyDamageToEnemy,
+            });
+            nextDefeatedCounts = folRes.nextDefeatedCounts;
+            currentEnemy = folRes.e;
+          } else if (currentEnemy.isTownGuard && !nextGuardsHostile) {
+            // Process Town Guard Turn
+            const guardRes = processTownGuardTurn({
+              e: currentEnemy,
+              i,
+              px,
+              py,
+              prev,
+              nextEnemies,
+              updatedEnemiesList,
+              nextDefeatedCounts,
+              staticLogs,
+              playSound,
+              applyDamageToEnemy,
+            });
+            nextDefeatedCounts = guardRes.nextDefeatedCounts;
+            currentEnemy = guardRes.e;
+          } else {
+            // Process Hostile Monster Turn
+            const hostileRes = processHostileTurn({
+              e: currentEnemy,
+              i,
+              px,
+              py,
+              playerHp,
+              prev,
+              nextGuardsHostile,
+              nextEnemies,
+              updatedEnemiesList,
+              updatedStats,
+              nextArmor,
+              nextHelmet,
+              nextGloves,
+              nextBoots,
+              nextShield,
+              activeScars,
+              updatedEffects,
+              nextCaravanTravel,
+              nextDefeatedCounts,
+              incomingPlayerDamage,
+              incomingPlayerHits,
+              hadPlayerCrit,
+              hadPlayerBrace,
+              lastAttackerX,
+              lastAttackerY,
+              staticLogs,
+              playSound,
+              applyDamageToEnemy,
+            });
+
+            playerHp = hostileRes.playerHp;
+            nextArmor = hostileRes.nextArmor;
+            nextHelmet = hostileRes.nextHelmet;
+            nextGloves = hostileRes.nextGloves;
+            nextBoots = hostileRes.nextBoots;
+            nextShield = hostileRes.nextShield;
+            activeScars = hostileRes.activeScars;
+            updatedEffects = hostileRes.updatedEffects;
+            nextCaravanTravel = hostileRes.nextCaravanTravel;
+            nextDefeatedCounts = hostileRes.nextDefeatedCounts;
+            incomingPlayerDamage = hostileRes.incomingPlayerDamage;
+            incomingPlayerHits = hostileRes.incomingPlayerHits;
+            hadPlayerCrit = hostileRes.hadPlayerCrit;
+            hadPlayerBrace = hostileRes.hadPlayerBrace;
+            lastAttackerX = hostileRes.lastAttackerX;
+            lastAttackerY = hostileRes.lastAttackerY;
+
+            currentEnemy = hostileRes.e;
+          }
+
+          if (currentEnemy) {
+            nextEnemies[i] = currentEnemy;
+          }
+        }
+
+        if (currentEnemy && currentEnemy.hp > 0) {
+          updatedEnemiesList.push(currentEnemy);
         }
       }
 
       nextEnemies = updatedEnemiesList;
+
+      // 4b. Follower Passive Regeneration & Low-HP Auto-Heal Consumables
+      const followerCareRes = processFollowerPassiveRegenAndAutoHeal(
+        nextFollowers,
+        nextEnemies,
+        nextTurnsPlayed
+      );
+      nextFollowers = followerCareRes.nextFollowers;
+      nextEnemies = followerCareRes.nextEnemies;
+      if (followerCareRes.logs.length > 0) {
+        staticLogs.push(...followerCareRes.logs);
+      }
+      if (followerCareRes.floaters.length > 0 && typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+        followerCareRes.floaters.forEach((fl) => {
+          window.dispatchEvent(new CustomEvent('spawn-game-effect', { detail: fl }));
+        });
+      }
 
       // 5. Aggregated Incoming Combat Floater Dispatch
       emitAggregatedDamageFloater({
@@ -340,7 +457,7 @@ export function useEnemyAI({
       let finalLogs = prev.logs;
       if (staticLogs.length > 0) {
         const formattedLogs = staticLogs.map((text, idx) => ({
-          id: `ai_log_${Date.now()}_${idx}_${Math.random()}`,
+          id: `ai_log_${Date.now()}_${idx}_${nextRunInt(1000, 9999)}`,
           text,
           type: 'system' as const,
           timestamp: 'TURN'
@@ -395,10 +512,12 @@ export function useEnemyAI({
         merchantStock: merchantStockUpdate,
         activeFoodBuff: nextFoodBuff,
         caravanTravel: nextCaravanTravel,
-        followers: nextFollowers.filter(f => f && f.hp > 0),
+        followers: nextFollowers.filter(f => f && (f.hp > 0 || isLuggageFollower(f))),
         npcs: nextNpcs,
         traps: nextTraps,
         logs: finalLogs,
+        rngState: getRunRngState(),
+        playerTurnEnergy: turnSchedule.nextPlayerTurnEnergy,
         playerStats: {
           ...updatedStats,
           hp: Math.max(0, playerHp),

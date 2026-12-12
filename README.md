@@ -2,9 +2,9 @@
 
 Abyss Rogue is a highly interactive, procedurally generated full-screen tactical roguelike RPG with durable persistence, deep combat systems, and a dynamic material crafting system.
 
-### 🌐 Play & Test the Game Live
-- **Development App (Live Preview)**: [https://ais-dev-glz2sadkrfnpw5wllszk7w-939355296758.europe-west2.run.app](https://ais-dev-glz2sadkrfnpw5wllszk7w-939355296758.europe-west2.run.app)
-- **Shared App**: [https://ais-pre-glz2sadkrfnpw5wllszk7w-939355296758.europe-west2.run.app](https://ais-pre-glz2sadkrfnpw5wllszk7w-939355296758.europe-west2.run.app)
+### 🌐 Local Development & Deployment
+- **Run Locally**: Install dependencies with `npm ci` (or `npm install`) and launch with `npm run dev` on port `3000`.
+- **Production Deployment**: Automated CI/CD build & GitHub Pages workflow in [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml) (`npm run build`).
 
 ---
 
@@ -505,7 +505,7 @@ npm run validate:content
 # Run codebase import integrity check + JSON lint + content validation + TypeScript linter + Vitest suite
 npm run verify
 ```
-This audits all source files and 31 JSON data catalogs for broken relative imports and referential integrity (`validateContent.cjs`), validates TypeScript types (`tsc --noEmit`), and executes all 99 Vitest test suites (**744/744 tests passing 100% green**), including the newly verified Reusable Roguelike Engine (`ENGINE_MANUAL.md`), Dynamic Radiant Quest & Contract Engine (`QuestEngine`), Adaptive 4-Season Environmental Engine (`SeasonEngine`), Generic Combat & Inventory Systems, Modular Dungeon Generators, Unified Event Bus, Action Mutator Hook Pipelines, Reactive Storyteller, and Cinematic Color Grading suites.
+This audits all source files and 31 JSON data catalogs for broken relative imports and referential integrity (`validateContent.cjs`), validates TypeScript types (`tsc --noEmit`), and executes all 101 Vitest test suites (**763/763 tests passing 100% green**), including the newly verified Reusable Roguelike Engine (`ENGINE_MANUAL.md`), Dynamic Radiant Quest & Contract Engine (`QuestEngine`), Adaptive 4-Season Environmental Engine (`SeasonEngine`), Generic Combat & Inventory Systems, Modular Dungeon Generators, Unified Event Bus, Action Mutator Hook Pipelines, Reactive Storyteller, and Cinematic Color Grading suites.
 
 ---
 

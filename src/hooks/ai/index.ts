@@ -7,4 +7,5 @@ export * from './useCivilianAI';
 export * from './aiCombatAggregator';
 export * from './factionMorale';
 export * from './tactics';
+export * from './turnScheduler';
 export * from './useEnemyAI';

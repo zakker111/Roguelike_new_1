@@ -59,7 +59,7 @@ export interface PlayerStats {
   scars?: Scar[];
   exhaustion?: number; // 0 to 100 representing percentage physical exhaustion
   activeEffects?: PlayerEffect[];
-  statuses?: any[];
+  statuses?: string[];
   statPoints?: number;
   xpToNextLevel?: number;
   scoutingLevel?: number;
@@ -146,6 +146,7 @@ export interface Enemy {
   def: number;
   range: number;
   speed: number; // turns to act (e.g., 1 is normal, 2 is slow/acts every other turn)
+  energy?: number; // accumulated TurnEngine action energy
   color: string;
   char: string;
   state: EnemyState;
@@ -217,6 +218,11 @@ export interface Enemy {
   packLeaderId?: string;         // Explicit pack leader or commander ID
   diet?: 'herbivore' | 'carnivore' | 'omnivore'; // Ecological diet classification
   hungerLevel?: number;          // Predator hunger level (0 to 100)
+  archetypeId?: string;
+  isLuggage?: boolean;           // Immortal Sapient Pearwood living chest companion
+  isLuggageBoss?: boolean;       // Angry chest minor boss during Luggage encounter event
+  luggageWanderTurns?: number;   // Turns remaining while Luggage wanders off on its own
+  luggageWanderCooldown?: number; // Cooldown turns before Luggage next wanders off
 }
 
 export interface NPC {
@@ -270,6 +276,11 @@ export interface Follower {
   personality: string;
   temperament: string;
   isSpecialCat?: boolean;
+  isLuggage?: boolean;
+  storedGold?: number;
+  maxCarryWeight?: number;
+  str?: number;
+  consumables?: Record<string, number>;
 }
 
 export interface Corpse {

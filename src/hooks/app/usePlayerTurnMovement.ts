@@ -14,6 +14,8 @@ import {
   handleChunkBorderCrossing,
   resolveStepEffects
 } from './movement';
+import { executeMovementPipeline } from '../../events/pipeline/pipelines/movementPipeline';
+import { setRunRngState } from '../../engine/rules/DeterministicRng';
 
 export type { UsePlayerTurnMovementProps };
 
@@ -45,8 +47,12 @@ export function usePlayerTurnMovement(props: UsePlayerTurnMovementProps) {
   const makeMove = (dx: number, dy: number) => {
     if (!isPlaying || isGameOver || isVictory) return;
 
+    if (gameState.rngState !== undefined) {
+      setRunRngState(gameState.rngState);
+    }
+
     // Overburdened sluggish/stagger checks
-    if (checkOverburdenedMovement(gameState, dx, dy, playSound, addLogMessage, executeEnemiesTurn)) {
+    if (checkOverburdenedMovement(gameState, dx, dy, playSound, addLogMessage, executeEnemiesTurn, setGameState, true)) {
       return;
     }
 
@@ -59,7 +65,9 @@ export function usePlayerTurnMovement(props: UsePlayerTurnMovementProps) {
         hasEquippedTrait,
         playSound,
         addLogMessage,
-        executeEnemiesTurn
+        executeEnemiesTurn,
+        setGameState,
+        true
       )
     ) {
       return;
@@ -488,8 +496,40 @@ export function usePlayerTurnMovement(props: UsePlayerTurnMovementProps) {
       return;
     }
 
+    const terrainType =
+      tile === TileType.Water
+        ? 'water'
+        : tile === TileType.Ice || gameState.biome === 'tundra' || gameState.biome === 'glacial'
+        ? 'snow'
+        : gameState.biome === 'mountain'
+        ? 'mountain'
+        : tile === TileType.Path
+        ? 'road'
+        : gameState.biome === 'desert'
+        ? 'sand'
+        : 'grass';
+
+    const moveCtx = executeMovementPipeline({
+      actorId: 'player',
+      isPlayer: true,
+      fromX: gameState.playerX,
+      fromY: gameState.playerY,
+      toX: targetX,
+      toY: targetY,
+      terrainType
+    });
+
+    if (moveCtx.cancelled || moveCtx.blocked) {
+      playSound('deny');
+      addLogMessage(
+        moveCtx.blockReason || moveCtx.cancelReason || 'Movement hindered!',
+        'system'
+      );
+      return;
+    }
+
     // Step resolution (traps, perception, loot piles, indoor/outdoor transitions, watchtowers, level up)
-    resolveStepEffects(targetX, targetY, props);
+    resolveStepEffects(targetX, targetY, props, { skipRngSync: true });
   };
 
   return { makeMove };

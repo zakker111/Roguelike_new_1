@@ -76,7 +76,7 @@ export const GuildMissionBoard: React.FC<GuildMissionBoardProps> = ({
                 className="bg-slate-900 border border-slate-800 p-2 text-[10.5px] rounded text-slate-200 font-mono mt-1 w-full"
               >
                 <option value="">-- Choose standby Follower --</option>
-                {gameState.followers.filter(f => f.hp > 0).map(f => {
+                {gameState.followers.filter(f => f.hp > 0 && f.archetypeId !== 'luggage' && !f.isLuggage).map(f => {
                   const isDispatched = gameState.activeCompanionQuests?.some(q => q.followerId === f.id);
                   return (
                     <option key={f.id} value={f.id} disabled={isDispatched}>

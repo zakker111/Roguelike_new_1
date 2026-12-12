@@ -1,5 +1,5 @@
 import React from 'react';
-import { GameState, EquipmentItem, DungeonLevelState, isTwoHandedWeapon } from '../types';
+import { GameState, EquipmentItem, DungeonLevelState, isTwoHandedWeapon, AppTabSetter, LogCallback } from '../types';
 import { playSound } from '../utils/audio';
 import { SPELL_SCROLLS } from '../utils/spellScrolls';
 import { consumeItemFromInventory } from '../utils/scrollUtils';
@@ -8,9 +8,9 @@ import { getItemWeight, getMaterialUnitWeight } from '../utils/itemWeight';
 export interface UseEquipmentHandlersParams {
   gameState: GameState;
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
-  addLogMessage: (text: string, type?: string) => void;
+  addLogMessage: LogCallback;
   setActiveTargetedScroll: (item: EquipmentItem | null) => void;
-  setActiveTab: (tab: 'dungeon' | 'forge' | 'chaos' | 'inventory' | 'market' | 'guild' | 'bestiary') => void;
+  setActiveTab: AppTabSetter;
   setActiveRecallScroll: (item: EquipmentItem | null) => void;
 }
 

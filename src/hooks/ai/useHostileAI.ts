@@ -15,6 +15,7 @@ import { incrementDefeatedEnemyCount } from '../../utils/bestiary';
 import { isHostileBetween } from '../../factions/FactionMatrix';
 import { SpatialEntityGrid } from '../../utils/spatial';
 import { checkDesperateSurrender } from './factionMorale';
+import { runChance } from '../../engine/rules/DeterministicRng';
 import {
   HostileAIParams,
   HostileActionResult,
@@ -347,7 +348,7 @@ export function processHostileTurn(params: HostileAIParams): HostileActionResult
   // 10. Wounded Retreat State Trigger
   if (e.state === EnemyState.Chasing && !e.isBoss && (e.hp < e.maxHp * 0.25 || e.type === EnemyType.LootGoblin)) {
     e.state = EnemyState.Retreating;
-    if (Math.random() < 0.35) {
+    if (runChance(0.35)) {
       staticLogs.push(getEnemyFleeQuote(e.name, e.type));
     }
   }

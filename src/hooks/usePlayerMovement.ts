@@ -1,22 +1,23 @@
 import { Dispatch, SetStateAction, MutableRefObject, useCallback } from 'react';
-import { GameState, TileType, DungeonLevelState, Enemy, DungeonProp, Follower, OverworldChunk } from '../types';
+import { GameState, TileType, DungeonLevelState, Enemy, DungeonProp, Follower, OverworldChunk, AppTabSetter, SoundCallback, LogCallback } from '../types';
 import { LEVEL_WIDTH, LEVEL_HEIGHT, findStairsOrWalkablePosition } from '../utils/gameUtils';
 import { computeFOV } from '../utils/ai';
 import { generateOverworldChunk } from '../utils/overworld';
 import { generateLevel } from '../utils/dungeon';
 import { combatVfxEngine } from '../canvas/combatVfxEngine';
 import { QuestEngine } from '../engine/quests';
+import { deriveSeed } from '../engine/rules/DeterministicRng';
 
 export interface UsePlayerMovementParams {
   gameStateRef: MutableRefObject<GameState>;
   setGameState: Dispatch<SetStateAction<GameState>>;
-  addLogMessage: (text: string, type?: string) => void;
-  playSound: (soundName: string) => void;
+  addLogMessage: LogCallback;
+  playSound: SoundCallback;
   executeEnemiesTurn: (px: number, py: number) => void;
-  setActiveTab: Dispatch<SetStateAction<'dungeon' | 'forge' | 'chaos' | 'inventory' | 'market' | 'guild' | 'bestiary'>>;
+  setActiveTab: AppTabSetter;
   hasEquippedTrait: (gs: GameState, traitKey: string) => boolean;
-  spawnFollowersOnLevelLoadByReset: (enemies: Enemy[], followers: Follower[], targetX: number, targetY: number, map: TileType[][], activeCompanionQuestsList?: any[]) => Enemy[];
-  generateDungeonProps: (map: TileType[][], depth: number) => DungeonProp[];
+  spawnFollowersOnLevelLoadByReset: (enemies: Enemy[], followers: Follower[], targetX: number, targetY: number, map: TileType[][], activeCompanionQuestsList?: GameState['activeCompanionQuests']) => Enemy[];
+  generateDungeonProps: (map: TileType[][], depth: number, seed?: number) => DungeonProp[];
 }
 
 export function usePlayerMovement({
@@ -99,6 +100,7 @@ export function usePlayerMovement({
       return {
         ...prev,
         isOverworld: true,
+        overworldZ: 0,
         isArena: false,
         currentChunkX: exChunkX,
         currentChunkY: exChunkY,
@@ -225,6 +227,8 @@ export function usePlayerMovement({
           },
         };
       } else {
+        const floorSeed = deriveSeed(prev.worldSeed ?? 12345, 'dungeon', chunkX, chunkY, nextDepth);
+        const propSeed = deriveSeed(prev.worldSeed ?? 12345, 'props', chunkX, chunkY, nextDepth);
         const prevLvl = generateLevel(
           LEVEL_WIDTH,
           LEVEL_HEIGHT,
@@ -234,12 +238,14 @@ export function usePlayerMovement({
           prev.playerStats,
           prev.currentWeapon,
           prev.defeatedEnemiesCount,
-          prev.clearedCamps?.length || 0
+          prev.clearedCamps?.length || 0,
+          prev.chaosScore,
+          floorSeed
         );
 
         const fov = computeFOV(prevLvl.playerX, prevLvl.playerY, prevLvl.map, 6);
         const discovered = prevLvl.map.map((row, y) => row.map((_, x) => fov[y][x]));
-        const props = generateDungeonProps(prevLvl.map, nextDepth);
+        const props = generateDungeonProps(prevLvl.map, nextDepth, propSeed);
 
         const questProgress = QuestEngine.getInstance().updateProgress(prev.quests, {
           type: 'reach_depth',
@@ -367,6 +373,8 @@ export function usePlayerMovement({
           },
         };
       } else {
+        const floorSeed = deriveSeed(prev.worldSeed ?? 12345, 'dungeon', chunkX, chunkY, nextDepth);
+        const propSeed = deriveSeed(prev.worldSeed ?? 12345, 'props', chunkX, chunkY, nextDepth);
         const nextLvl = generateLevel(
           LEVEL_WIDTH,
           LEVEL_HEIGHT,
@@ -376,12 +384,14 @@ export function usePlayerMovement({
           prev.playerStats,
           prev.currentWeapon,
           prev.defeatedEnemiesCount,
-          prev.clearedCamps?.length || 0
+          prev.clearedCamps?.length || 0,
+          prev.chaosScore,
+          floorSeed
         );
 
         const fov = computeFOV(nextLvl.playerX, nextLvl.playerY, nextLvl.map, 6);
         const discovered = nextLvl.map.map((row, y) => row.map((_, x) => fov[y][x]));
-        const props = generateDungeonProps(nextLvl.map, nextDepth);
+        const props = generateDungeonProps(nextLvl.map, nextDepth, propSeed);
 
         const boss = nextLvl.enemies.find(e => e.isBoss);
         if (boss) {
@@ -426,12 +436,18 @@ export function usePlayerMovement({
 
     setGameState((prev) => {
       const currentChunkKey = `${prev.currentChunkX},${prev.currentChunkY}`;
+      const existingChunk = prev.overworldChunks?.[currentChunkKey];
+      const wasSecondFloor = (prev.overworldZ ?? 0) === 1;
       const currentChunkCopy: OverworldChunk = {
+        ...existingChunk,
         chunkX: prev.currentChunkX,
         chunkY: prev.currentChunkY,
-        map: prev.map,
-        discovered: prev.discovered,
-        visible: prev.visible,
+        map: wasSecondFloor && existingChunk?.map ? existingChunk.map : prev.map,
+        discovered: wasSecondFloor && existingChunk?.discovered ? existingChunk.discovered : prev.discovered,
+        visible: wasSecondFloor && existingChunk?.visible ? existingChunk.visible : prev.visible,
+        secondFloorMap: wasSecondFloor ? prev.map : existingChunk?.secondFloorMap,
+        secondFloorDiscovered: wasSecondFloor ? prev.discovered : existingChunk?.secondFloorDiscovered,
+        secondFloorVisible: wasSecondFloor ? prev.visible : existingChunk?.secondFloorVisible,
         enemies: prev.enemies,
         traps: prev.traps,
         chests: prev.chests,
@@ -440,8 +456,8 @@ export function usePlayerMovement({
         corpses: prev.corpses || [],
         bloodSplatters: prev.bloodSplatters || [],
         props: prev.dungeonProps || [],
-        dungeons: [],
-        towns: [],
+        dungeons: existingChunk?.dungeons || [],
+        towns: existingChunk?.towns || [],
         biome: prev.biome,
         weather: prev.weather,
       };
@@ -481,6 +497,7 @@ export function usePlayerMovement({
         return {
           ...prev,
           isOverworld: false,
+          overworldZ: 0,
           dungeonEntranceChunkX: chunkX,
           dungeonEntranceChunkY: chunkY,
           dungeonEntrancePlayerX: prev.playerX,
@@ -510,10 +527,24 @@ export function usePlayerMovement({
         };
       } else {
         const nextDepth = 1;
-        const nextLvl = generateLevel(LEVEL_WIDTH, LEVEL_HEIGHT, nextDepth, prev.playerStats.turnsPlayed, prev.playerStats.realTimeSeconds, prev.playerStats, prev.currentWeapon, prev.defeatedEnemiesCount, prev.clearedCamps?.length || 0);
+        const floorSeed = deriveSeed(prev.worldSeed ?? 12345, 'dungeon', chunkX, chunkY, nextDepth);
+        const propSeed = deriveSeed(prev.worldSeed ?? 12345, 'props', chunkX, chunkY, nextDepth);
+        const nextLvl = generateLevel(
+          LEVEL_WIDTH,
+          LEVEL_HEIGHT,
+          nextDepth,
+          prev.playerStats.turnsPlayed,
+          prev.playerStats.realTimeSeconds,
+          prev.playerStats,
+          prev.currentWeapon,
+          prev.defeatedEnemiesCount,
+          prev.clearedCamps?.length || 0,
+          prev.chaosScore,
+          floorSeed
+        );
         const fov = computeFOV(nextLvl.playerX, nextLvl.playerY, nextLvl.map, 6);
         const discovered = nextLvl.map.map((row, y) => row.map((_, x) => fov[y][x]));
-        const props = generateDungeonProps(nextLvl.map, nextDepth);
+        const props = generateDungeonProps(nextLvl.map, nextDepth, propSeed);
 
         const boss = nextLvl.enemies.find(e => e.isBoss);
         if (boss) {
@@ -544,6 +575,7 @@ export function usePlayerMovement({
         return {
           ...prev,
           isOverworld: false,
+          overworldZ: 0,
           dungeonEntranceChunkX: chunkX,
           dungeonEntranceChunkY: chunkY,
           dungeonEntrancePlayerX: prev.playerX,

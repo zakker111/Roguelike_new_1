@@ -4,7 +4,11 @@
  */
 
 import { PlayerEffect } from '../types/entities';
-import { getStatusEffectDefinition, StatusStatModifiers } from './statusEffectRegistry';
+import { EffectRegistry } from '../engine/effects/EffectRegistry';
+import { EffectManager } from '../engine/effects/EffectManager';
+import { ActiveEffect, EffectTarget } from '../engine/effects/types';
+import { STATUS_EFFECT_REGISTRY, StatusStatModifiers } from './statusEffectRegistry';
+import { statusDefToEngineDef } from '../game/content/gameEffects';
 
 export interface ApplyStatusOptions {
   duration?: number;
@@ -14,89 +18,152 @@ export interface ApplyStatusOptions {
 }
 
 /**
- * Creates or updates an active PlayerEffect from the central Status Effect Registry.
+ * Shared EffectManager backed by an EffectRegistry synchronized with STATUS_EFFECT_REGISTRY.
+ * Eliminates duplicate buff/debuff stacking, querying, and stat aggregation logic.
  */
-export function createActiveStatus(id: string, options?: ApplyStatusOptions): PlayerEffect {
-  const def = getStatusEffectDefinition(id);
-  if (!def) {
-    return {
-      id,
-      name: id.charAt(0).toUpperCase() + id.slice(1),
-      type: 'debuff',
-      icon: '❓',
-      description: 'Unknown status effect',
-      turnsRemaining: options?.duration ?? 5,
-      color: '#94a3b8',
-      damagePerTurn: options?.damagePerTurn,
-      healPerTurn: options?.healPerTurn,
-      statModifiers: options?.statModifiers,
-    };
+function createUnifiedStatusRegistry(): EffectRegistry {
+  const reg = new EffectRegistry();
+  for (const id of Object.keys(STATUS_EFFECT_REGISTRY)) {
+    const def = statusDefToEngineDef(id);
+    if (def) {
+      reg.registerEffect(def);
+    }
   }
+  return reg;
+}
 
+const unifiedStatusRegistry = createUnifiedStatusRegistry();
+const unifiedStatusManager = new EffectManager(unifiedStatusRegistry);
+
+function toActiveEffect(eff: PlayerEffect): ActiveEffect {
   return {
-    id: def.id,
-    name: def.name,
-    type: def.type,
-    icon: def.icon,
-    color: def.color,
-    description: def.description,
-    turnsRemaining: options?.duration ?? def.defaultDuration,
-    damagePerTurn: options?.damagePerTurn ?? def.damagePerTurn,
-    healPerTurn: options?.healPerTurn ?? def.healPerTurn,
-    statModifiers: options?.statModifiers ?? def.statModifiers,
+    id: eff.id,
+    name: eff.name,
+    type: eff.type,
+    icon: eff.icon,
+    color: eff.color,
+    description: eff.description,
+    duration: eff.turnsRemaining,
+    maxDuration: eff.turnsRemaining,
+    stacks: 1,
+    maxStacks: 1,
+    damagePerTurn: eff.damagePerTurn,
+    healPerTurn: eff.healPerTurn,
+    statModifiers: eff.statModifiers,
+  };
+}
+
+function toPlayerEffect(eff: ActiveEffect): PlayerEffect {
+  return {
+    id: eff.id,
+    name: eff.name,
+    type: eff.type === 'buff' ? 'buff' : 'debuff',
+    icon: eff.icon,
+    color: eff.color,
+    description: eff.description,
+    turnsRemaining: eff.duration,
+    damagePerTurn: eff.damagePerTurn,
+    healPerTurn: eff.healPerTurn,
+    statModifiers: eff.statModifiers,
+  };
+}
+
+function createTarget(effects: PlayerEffect[] | undefined): EffectTarget {
+  return {
+    id: 'player',
+    name: 'Player',
+    hp: 100,
+    maxHp: 100,
+    isPlayer: true,
+    activeEffects: effects ? effects.map(toActiveEffect) : [],
   };
 }
 
 /**
- * Applies a status effect to an array of active effects. Replaces or refreshes existing effect duration.
+ * Creates an active PlayerEffect from the unified EffectManager & Status Effect Registry.
+ */
+export function createActiveStatus(id: string, options?: ApplyStatusOptions): PlayerEffect {
+  const target = createTarget(undefined);
+  const res = unifiedStatusManager.applyEffect(target, id, options);
+  if (res.applied && res.effect) {
+    return toPlayerEffect(res.effect);
+  }
+
+  return {
+    id,
+    name: id.charAt(0).toUpperCase() + id.slice(1),
+    type: 'debuff',
+    icon: '❓',
+    description: 'Unknown status effect',
+    turnsRemaining: options?.duration ?? 5,
+    color: '#94a3b8',
+    damagePerTurn: options?.damagePerTurn,
+    healPerTurn: options?.healPerTurn,
+    statModifiers: options?.statModifiers,
+  };
+}
+
+/**
+ * Applies a status effect to an array of active effects via the unified EffectManager.
+ * Returns a new array without mutating the input array.
  */
 export function applyStatusToList(
   effects: PlayerEffect[] | undefined,
   effectId: string,
   options?: ApplyStatusOptions
 ): PlayerEffect[] {
-  const list = effects ? [...effects] : [];
-  const existingIdx = list.findIndex((e) => e.id === effectId);
-  const newEffect = createActiveStatus(effectId, options);
+  const target = createTarget(effects);
+  const hadEffect = unifiedStatusManager.hasEffect(target, effectId);
+  const res = unifiedStatusManager.applyEffect(target, effectId, options);
 
-  if (existingIdx >= 0) {
-    list[existingIdx] = newEffect;
-  } else {
-    list.push(newEffect);
+  if (!res.applied) {
+    const fallback = createActiveStatus(effectId, options);
+    const list = effects ? [...effects] : [];
+    const idx = list.findIndex((e) => e.id === effectId);
+    if (idx >= 0) {
+      list[idx] = fallback;
+    } else {
+      list.push(fallback);
+    }
+    return list;
   }
-  return list;
+
+  // Ensure explicit duration overrides replace/refresh cleanly when updating existing effects
+  if (hadEffect && options?.duration !== undefined && res.effect) {
+    res.effect.duration = options.duration;
+  }
+
+  return (target.activeEffects || []).map(toPlayerEffect);
 }
 
 /**
- * Removes a specific status effect by ID.
+ * Removes a specific status effect by ID using the unified EffectManager.
  */
 export function removeStatusFromList(effects: PlayerEffect[] | undefined, effectId: string): PlayerEffect[] {
   if (!effects) return [];
-  return effects.filter((e) => e.id !== effectId);
+  const target = createTarget(effects);
+  unifiedStatusManager.removeEffect(target, effectId);
+  return (target.activeEffects || []).map(toPlayerEffect);
 }
 
 /**
- * Checks whether an effect list has an active effect.
+ * Checks whether an effect list has an active effect via the unified EffectManager.
  */
 export function hasStatusInList(effects: PlayerEffect[] | undefined, effectId: string): boolean {
   if (!effects) return false;
-  return effects.some((e) => e.id === effectId && e.turnsRemaining > 0);
+  return unifiedStatusManager.hasEffect(createTarget(effects), effectId);
 }
 
 /**
- * Aggregates all stat modifiers across a list of active effects.
+ * Aggregates all stat modifiers across a list of active effects via the unified EffectManager.
  */
 export function aggregateStatusModifiers(effects: PlayerEffect[] | undefined): Required<StatusStatModifiers> {
-  const res = { atk: 0, def: 0, crit: 0, lck: 0, speed: 0 };
-  if (!effects) return res;
-
-  for (const eff of effects) {
-    if (eff.statModifiers) {
-      if (eff.statModifiers.atk) res.atk += eff.statModifiers.atk;
-      if (eff.statModifiers.def) res.def += eff.statModifiers.def;
-      if (eff.statModifiers.crit) res.crit += eff.statModifiers.crit;
-      if (eff.statModifiers.lck) res.lck += eff.statModifiers.lck;
-    }
-  }
-  return res;
+  const agg = unifiedStatusManager.aggregateStatModifiers(createTarget(effects));
+  return {
+    atk: agg.atk,
+    def: agg.def,
+    crit: agg.crit,
+    lck: agg.lck,
+    speed: agg.speed,
+  };
 }

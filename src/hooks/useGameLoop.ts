@@ -8,6 +8,12 @@ import {
   createOutpostQuartermaster,
   getOutpostName
 } from '../world/outposts';
+import {
+  getRunRngState,
+  setRunRngState,
+  nextRunInt,
+  runChance,
+} from '../engine/rules/DeterministicRng';
 
 export const DEFAULT_IDLE_TIMEOUT_MS = 30000; // 30 seconds of inactivity = idle
 
@@ -63,7 +69,18 @@ export const useGameLoop = ({
           return;
         }
 
+        let alarmScheduled = false;
+        const scheduleTrapAudio = () => {
+          if (!alarmScheduled) {
+            alarmScheduled = true;
+            setTimeout(() => playSound('trap'), 0);
+          }
+        };
+
         setGameState((prev) => {
+          if (prev.rngState !== undefined) {
+            setRunRngState(prev.rngState);
+          }
           const currentTurns = prev.playerStats?.turnsPlayed || 0;
 
           // If turns played advanced, record activity
@@ -84,7 +101,7 @@ export const useGameLoop = ({
               type: 'danger',
               timestamp: 'CHALLENGE',
             }];
-            playSound('trap');
+            scheduleTrapAudio();
           }
 
           let updatedChunks: Record<string, OverworldChunk> | null = null;
@@ -106,15 +123,15 @@ export const useGameLoop = ({
             return updatedEnemies;
           };
 
-          if (nextSec > 15 && nextSec % 80 === 0 && Math.random() < 0.35) {
+          if (nextSec > 15 && nextSec % 80 === 0 && runChance(0.35)) {
             const watchtowerChunks = Object.values(prev.overworldChunks as Record<string, OverworldChunk>).filter(c => c.watchtower && c.watchtower.isClaimed && !c.watchtower.siegeState?.isUnderSiege);
             if (watchtowerChunks.length > 0) {
-              const selectedChunk = watchtowerChunks[Math.floor(Math.random() * watchtowerChunks.length)] as OverworldChunk;
+              const selectedChunk = watchtowerChunks[nextRunInt(0, watchtowerChunks.length - 1)] as OverworldChunk;
               const wt = { ...selectedChunk.watchtower! };
               
               const possibleAttackers: Array<'syndicate' | 'vanguard' | 'bandits'> = ['syndicate', 'vanguard', 'bandits'];
               const filteredAttackers = possibleAttackers.filter(a => a !== wt.controller);
-              const attacker = filteredAttackers[Math.floor(Math.random() * filteredAttackers.length)];
+              const attacker = filteredAttackers[nextRunInt(0, filteredAttackers.length - 1)];
 
               const outpostName = getOutpostName(selectedChunk.chunkX, selectedChunk.chunkY, wt.controller as any);
               wt.siegeState = {
@@ -156,7 +173,7 @@ export const useGameLoop = ({
                 timestamp: 'SIEGE'
               });
               
-              playSound('trap');
+              scheduleTrapAudio();
 
               if (selectedChunk.chunkX === prev.currentChunkX && selectedChunk.chunkY === prev.currentChunkY) {
                 const { enemies: siegeEnemies } = spawnOutpostSiegeSquads({
@@ -224,7 +241,7 @@ export const useGameLoop = ({
                   timestamp: 'SYSTEM'
                 });
                 
-                playSound('trap');
+                scheduleTrapAudio();
 
                 if (chunk.chunkX === prev.currentChunkX && chunk.chunkY === prev.currentChunkY) {
                   const enemies = getUpdatedEnemies();
@@ -250,6 +267,7 @@ export const useGameLoop = ({
               realTimeSeconds: nextSec,
             },
             logs: nextLogs,
+            rngState: getRunRngState(),
             overworldChunks: chunksChanged && updatedChunks ? updatedChunks : prev.overworldChunks,
             enemies: enemiesChanged && updatedEnemies ? updatedEnemies : prev.enemies,
           };

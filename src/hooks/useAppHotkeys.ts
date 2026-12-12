@@ -1,7 +1,8 @@
+import { AppTab } from '../types';
 import { useKeyboardInput, UseKeyboardInputParams } from './useKeyboardInput';
 
 export interface UseAppHotkeysParams extends UseKeyboardInputParams {
-  onToggleTab?: (tab: string) => void;
+  onToggleTab?: (tab: AppTab) => void;
 }
 
 /**

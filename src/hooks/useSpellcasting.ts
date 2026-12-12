@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { SPELLS } from '../utils/spellsAndEquipment';
 import { SPELL_SCROLLS, getSpellScrollAsEquipmentItem } from '../utils/spellScrolls';
-import { GameState, GameLogMessage } from '../types';
+import { GameState, GameLogMessage, EquipmentItem, LogCallback } from '../types';
 import { CatalystType } from '../types/items';
 import { consumeItemFromInventory } from '../utils/scrollUtils';
 import { playSound } from '../utils/audio';
@@ -10,13 +10,22 @@ import { hasLineOfSight } from '../utils/ai';
 import { calculateArchetypeDamageAdjustment, checkBossPhaseEnrage } from '../utils/combatArchetypes';
 import { igniteTile, freezeWaterAt, electrifyConnectedWater, spawnPoisonGasAt } from '../utils/elemental';
 import { gameEventBus } from '../events/core/EventBus';
+import { executeSpellPipeline } from '../events/pipeline/pipelines/spellPipeline';
 import { incrementDefeatedEnemyCount } from '../utils/bestiary';
 import { QuestEngine } from '../engine/quests';
 import { applyPlayerXpAndLevelUps } from '../utils/levelUp';
+import { nextRunInt, getRunRngState, setRunRngState } from '../engine/rules/DeterministicRng';
+import {
+  hasLuggageCompanion,
+  isLuggageBoss,
+  isLuggageBossSubdued,
+  isLuggageFollower,
+  subdueLuggageBossToCompanion,
+} from '../utils/luggageCompanion';
 
 export interface UseSpellcastingProps {
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
-  addLogMessage: (text: string, type?: GameLogMessage['type']) => void;
+  addLogMessage: LogCallback;
 }
 
 export function useSpellcasting({ setGameState, addLogMessage }: UseSpellcastingProps) {
@@ -61,7 +70,7 @@ export function useSpellcasting({ setGameState, addLogMessage }: UseSpellcasting
         ].join(', ');
 
         const errorMsg: GameLogMessage = {
-          id: `log_${Date.now()}_${Math.random()}`,
+          id: `log_${Date.now()}_${nextRunInt(1000, 9999)}`,
           text: `❌ You lack the materials (${matListStr}) to craft a ${template.name}!`,
           type: 'system',
           timestamp: timeStr,
@@ -85,7 +94,7 @@ export function useSpellcasting({ setGameState, addLogMessage }: UseSpellcasting
       playSound('spell');
 
       const successMsg: GameLogMessage = {
-        id: `log_${Date.now()}_${Math.random()}`,
+        id: `log_${Date.now()}_${nextRunInt(1000, 9999)}`,
         text: template.successMsgText,
         type: 'craft',
         timestamp: timeStr,
@@ -109,10 +118,13 @@ export function useSpellcasting({ setGameState, addLogMessage }: UseSpellcasting
       tx: number,
       ty: number,
       gameState: GameState,
-      activeTargetedScroll: any,
+      activeTargetedScroll: EquipmentItem | null,
       requiredMp: number
     ): boolean => {
       if (!activeTargetedScroll || !activeTargetedScroll.id) return false;
+      if (gameState.rngState !== undefined) {
+        setRunRngState(gameState.rngState);
+      }
 
       const template = activeTargetedScroll.scrollTemplateId
         ? SPELL_SCROLLS.find((t) => t.id === activeTargetedScroll.scrollTemplateId)
@@ -143,12 +155,36 @@ export function useSpellcasting({ setGameState, addLogMessage }: UseSpellcasting
         return false;
       }
 
+      const spellCtx = executeSpellPipeline({
+        casterId: 'player',
+        spellId: activeTargetedScroll.id,
+        spellName: template?.name || activeTargetedScroll.name || 'Scroll Spell',
+        baseManaCost: requiredMp,
+        manaCostMultiplier: 1.0,
+        targetX: tx,
+        targetY: ty,
+        elementalEmpowerment: template?.debuff?.type,
+      });
+
+      if (spellCtx.cancelled || spellCtx.prevented) {
+        addLogMessage(
+          `❌ ${spellCtx.preventReason || spellCtx.cancelReason || 'Arcane interference prevented the spell!'}`,
+          'system'
+        );
+        return false;
+      }
+
+      if (gameState.playerStats.mp < spellCtx.finalManaCost) {
+        addLogMessage(`❌ Not enough Mana! Requires ${spellCtx.finalManaCost} MP.`, 'system');
+        return false;
+      }
+
       // Player casting spell scroll!
       // 1. Consume scroll from equipmentInventory
       const nextEquip = consumeItemFromInventory(gameState.equipmentInventory, activeTargetedScroll.id, 1);
 
       // 2. Reduce MP
-      const nextMp = Math.max(0, gameState.playerStats.mp - requiredMp);
+      const nextMp = Math.max(0, gameState.playerStats.mp - spellCtx.finalManaCost);
 
       // 3. Determine spell scroll traits/type and deal damage & debuffs
       let baseDmg = 35 + gameState.playerStats.int * 2;
@@ -217,11 +253,15 @@ export function useSpellcasting({ setGameState, addLogMessage }: UseSpellcasting
 
       let targetEnemyState = {
         ...enemy,
-        hp: Math.max(0, enemy.hp - totalDmg),
+        hp: isLuggageFollower(enemy) && enemy.isFollower
+          ? Math.max(1, enemy.hp - totalDmg)
+          : Math.max(0, enemy.hp - totalDmg),
         debuffs: nextDebuffs,
       };
 
-      if (targetEnemyState.hp > 0) {
+      const luggageSubdued = isLuggageBoss(targetEnemyState) && isLuggageBossSubdued(targetEnemyState) && !hasLuggageCompanion(gameState.followers);
+
+      if (!luggageSubdued && targetEnemyState.hp > 0) {
         const enrageCheck = checkBossPhaseEnrage(targetEnemyState);
         if (enrageCheck.isEnragedNow && enrageCheck.logMessage) {
           addLogMessage(enrageCheck.logMessage, 'danger');
@@ -297,42 +337,91 @@ export function useSpellcasting({ setGameState, addLogMessage }: UseSpellcasting
         );
       }
 
-      // Check if enemy slain by scroll
+      // Check if enemy subdued or slain by scroll
       let xpAwarded = 0;
       let goldLooted = 0;
+      let recruitedLuggageFollower: ReturnType<typeof subdueLuggageBossToCompanion> | null = null;
       const updatedEnemies = [...gameState.enemies];
 
-      if (nextHp <= 0) {
+      if (luggageSubdued) {
+        recruitedLuggageFollower = subdueLuggageBossToCompanion(
+          targetEnemyState,
+          gameState.followers || [],
+          gameState.playerStats.level
+        );
+        if (recruitedLuggageFollower) {
+          xpAwarded = recruitedLuggageFollower.xpReward;
+          updatedEnemies[targetEnemyIdx] = recruitedLuggageFollower.allyEnemy;
+          addLogMessage(recruitedLuggageFollower.logText, 'loot');
+          playSound('victory');
+          window.dispatchEvent(
+            new CustomEvent('spawn-game-effect', {
+              detail: { x: enemy.x, y: enemy.y, text: '🧳 TAMED!', color: '#fbbf24', type: 'heal' },
+            })
+          );
+        }
+      } else if (nextHp <= 0) {
         xpAwarded = (enemy as any).xpValue || Math.max(10, Math.floor(enemy.maxHp * 0.35));
-        goldLooted = Math.floor(Math.random() * 10) + 5;
+        goldLooted = nextRunInt(5, 14);
         updatedEnemies.splice(targetEnemyIdx, 1);
 
         addLogMessage(`☠️ ${enemy.name} was reduced to elemental ash by your scroll magic! (+${xpAwarded} XP, +${goldLooted} Gold)`, 'combat');
         playSound('kill');
       } else {
-        updatedEnemies[targetEnemyIdx] = {
-          ...enemy,
-          hp: nextHp,
-          debuffs: nextDebuffs,
-        };
+        updatedEnemies[targetEnemyIdx] = targetEnemyState;
       }
+
+      const updatedRngState = getRunRngState();
+      const killedByScroll = !luggageSubdued && nextHp <= 0;
 
       // Apply state update
       setGameState((prev) => {
-        const nextXp = prev.playerStats.xp + xpAwarded;
         const nextGold = prev.playerStats.gold + goldLooted;
-        let nextLevel = prev.playerStats.level;
-        let nextHpMax = prev.playerStats.maxHp;
-        let currentHp = prev.playerStats.hp;
+        const { nextStats, levelsGained, levelUpLogs } = applyPlayerXpAndLevelUps(
+          {
+            ...prev.playerStats,
+            mp: nextMp,
+            gold: nextGold,
+            enemiesDefeated: prev.playerStats.enemiesDefeated + (killedByScroll ? 1 : 0),
+          },
+          xpAwarded
+        );
 
-        // Level up check
-        const requiredXp = nextLevel * 100;
-        if (nextXp >= requiredXp) {
-          nextLevel += 1;
-          nextHpMax += 15;
-          currentHp = nextHpMax;
-          addLogMessage(`🎉 LEVEL UP! You reached Level ${nextLevel}! HP restored and max HP increased!`, 'craft');
-          playSound('levelup');
+        let nextDefeatedCounts = prev.defeatedEnemiesCount || {};
+        let nextQuests = prev.quests || [];
+        const extraLogs: GameLogMessage[] = [];
+        const timeStr = formatGameTime(prev.gameTime).timeStr;
+
+        if (levelsGained > 0) {
+          playSound('levelUp');
+          levelUpLogs.forEach((msg) => {
+            addLogMessage(msg, 'craft');
+          });
+        }
+
+        if (killedByScroll) {
+          nextDefeatedCounts = incrementDefeatedEnemyCount(
+            nextDefeatedCounts,
+            enemy.name,
+            enemy.type as string,
+            !!enemy.isBoss
+          );
+
+          const questProgress = QuestEngine.getInstance().updateProgress(nextQuests, {
+            type: enemy.isBoss ? 'defeat_boss' : 'kill_enemy',
+            targetId: enemy.name || (enemy.type as string),
+          });
+          if (questProgress.updatedQuests !== nextQuests || questProgress.logMessages.length > 0) {
+            nextQuests = questProgress.updatedQuests;
+            questProgress.logMessages.forEach((msg) => {
+              extraLogs.push({
+                id: `quest_prog_${Date.now()}_${nextRunInt(1000, 9999)}`,
+                text: msg,
+                type: 'loot',
+                timestamp: timeStr,
+              });
+            });
+          }
         }
 
         // Apply elemental field effects on target tile
@@ -352,21 +441,24 @@ export function useSpellcasting({ setGameState, addLogMessage }: UseSpellcasting
           nextElemental = spawnPoisonGasAt(nextElemental, enemy.x, enemy.y, 5);
         }
 
+        const nextFollowers =
+          recruitedLuggageFollower && !hasLuggageCompanion(prev.followers)
+            ? [...(prev.followers || []), recruitedLuggageFollower.follower]
+            : prev.followers;
+
+        const nextLogs = extraLogs.length > 0 ? [...prev.logs, ...extraLogs] : prev.logs;
+
         return {
           ...prev,
           map: nextMap,
           elementalFields: nextElemental,
           equipmentInventory: nextEquip,
-          playerStats: {
-            ...prev.playerStats,
-            mp: nextMp,
-            xp: nextXp,
-            gold: nextGold,
-            level: nextLevel,
-            maxHp: nextHpMax,
-            hp: currentHp,
-            enemiesDefeated: prev.playerStats.enemiesDefeated + (nextHp <= 0 ? 1 : 0),
-          },
+          followers: nextFollowers,
+          defeatedEnemiesCount: nextDefeatedCounts,
+          quests: nextQuests,
+          logs: nextLogs,
+          rngState: updatedRngState,
+          playerStats: nextStats,
           enemies: updatedEnemies,
           activeTargetedScroll: null, // clear active scroll target state
         };

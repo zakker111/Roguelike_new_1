@@ -63,7 +63,7 @@
     "baseAtk": 6,
     "baseDef": 3,
     "range": 1,
-    "speed": 1.3,
+    "speed": 0.8,
     "description": "A massive, battle-hardened orc encased in thick iron plate. Extremely dangerous in close quarters; wielding an enormous bone-breaking club.",
     "lootTable": [
       { "name": "Large Gold Pile", "chance": "100%", "description": "A robust stash of gold pieces.", "color": "#eab308" },
@@ -133,7 +133,7 @@
     "baseAtk": 3,
     "baseDef": 5,
     "range": 2,
-    "speed": 0.9,
+    "speed": 1.15,
     "description": "A floating, spectral apparition resisting standard physical weaponry. Highly evasive, but extremely vulnerable to direct fire magic.",
     "lootTable": [
       { "name": "Ectoplasm", "chance": "100%", "description": "A glowing spirit residue used for enchanting.", "color": "#818cf8" },
@@ -151,7 +151,7 @@
     "baseAtk": 5,
     "baseDef": 1,
     "range": 1,
-    "speed": 0.8,
+    "speed": 1.25,
     "description": "A swift, bloodthirsty creature of the night. It sinks its fangs into players to steal vital essence, healing its own wounds during combat.",
     "lootTable": [
       { "name": "Vampire Blood", "chance": "50%", "description": "Thick blood used to concoct life-steal potions.", "color": "#f43f5e" },
@@ -169,7 +169,7 @@
     "baseAtk": 3,
     "baseDef": 2,
     "range": 1,
-    "speed": 1.2,
+    "speed": 0.8,
     "description": "A bubbling, gelatinous mass of corrosive goo. Upon taking heavy damage, it leaves highly toxic sludge pools that damage equipment durability.",
     "lootTable": [
       { "name": "Slime Gel", "chance": "100%", "description": "Viscous gel used for brewing health potions.", "color": "#10b981" }
@@ -185,7 +185,7 @@
     "baseAtk": 8,
     "baseDef": 4,
     "range": 3,
-    "speed": 0.9,
+    "speed": 1.1,
     "description": "The Finnish goddess of death and decay, who haunts cemetery yards and smells of sweet graveyard soil. Spreads pestilence and curses.",
     "lootTable": [
       { "name": "Graveyard Ash Flask", "chance": "60%", "description": "Potent ash used in necromantic alchemy.", "color": "#a855f7" },
@@ -237,7 +237,7 @@
     "baseAtk": 15,
     "baseDef": 10,
     "range": 4,
-    "speed": 0.8,
+    "speed": 1.2,
     "description": "The terrifying, shape-shifting ruler of the Northland. She can manifest glacial blizzards and steals light from the heavens. Drops the mythical Sampo fragment.",
     "lootTable": [
       { "name": "Sampo Fragment", "chance": "100%", "description": "A sparkling cosmic shard that grants infinite passive wealth (+5 Gold per turn). Guaranteed drop.", "color": "#fbbf24" },

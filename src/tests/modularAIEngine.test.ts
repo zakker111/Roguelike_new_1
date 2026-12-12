@@ -8,6 +8,7 @@ import {
   checkTacticalCaravanVictory
 } from '../hooks/ai';
 import { EnemyState, EnemyType, TileType, GameState } from '../types';
+import { setTestRandomMock } from '../engine/rules/DeterministicRng';
 
 function createMockGameState(): GameState {
   return {
@@ -136,29 +137,31 @@ describe('Modular AI Engine (src/hooks/ai/)', () => {
     });
 
     const staticLogs: string[] = [];
-    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    setTestRandomMock(() => 0.5);
 
-    const res = processFollowerTurn({
-      e: follower,
-      i: 0,
-      px: 10,
-      py: 10,
-      prev: gs,
-      nextGuardsHostile: false,
-      nextEnemies: [follower, hostile],
-      updatedEnemiesList: [follower],
-      updatedStats: gs.playerStats,
-      nextDefeatedCounts: {},
-      staticLogs,
-      playSound,
-      applyDamageToEnemy: applyDamage
-    });
+    try {
+      const res = processFollowerTurn({
+        e: follower,
+        i: 0,
+        px: 10,
+        py: 10,
+        prev: gs,
+        nextGuardsHostile: false,
+        nextEnemies: [follower, hostile],
+        updatedEnemiesList: [follower],
+        updatedStats: gs.playerStats,
+        nextDefeatedCounts: {},
+        staticLogs,
+        playSound,
+        applyDamageToEnemy: applyDamage
+      });
 
-    expect(applyDamage).toHaveBeenCalledWith(hostile, 12);
-    expect(res.e.id).toBe('fol_1');
-    expect(staticLogs.some(l => l.includes('Brave Guard strikes Cave Rat'))).toBe(true);
-
-    randomSpy.mockRestore();
+      expect(applyDamage).toHaveBeenCalledWith(hostile, 12);
+      expect(res.e.id).toBe('fol_1');
+      expect(staticLogs.some(l => l.includes('Brave Guard strikes Cave Rat'))).toBe(true);
+    } finally {
+      setTestRandomMock(null);
+    }
   });
 
   it('correctly processes town guard responses and threat intercepts', () => {
@@ -260,37 +263,39 @@ describe('Modular AI Engine (src/hooks/ai/)', () => {
     const applyDamage = vi.fn();
     const staticLogs: string[] = [];
 
-    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    setTestRandomMock(() => 0.99);
 
-    const res = processHostileTurn({
-      e: hostile,
-      i: 0,
-      px: 10,
-      py: 10,
-      playerHp: 100,
-      prev: gs,
-      nextGuardsHostile: false,
-      nextEnemies: [hostile],
-      updatedEnemiesList: [],
-      updatedStats: gs.playerStats,
-      activeScars: [],
-      updatedEffects: [],
-      nextDefeatedCounts: {},
-      incomingPlayerDamage: 0,
-      incomingPlayerHits: 0,
-      hadPlayerCrit: false,
-      hadPlayerBrace: false,
-      staticLogs,
-      playSound,
-      applyDamageToEnemy: applyDamage
-    });
+    try {
+      const res = processHostileTurn({
+        e: hostile,
+        i: 0,
+        px: 10,
+        py: 10,
+        playerHp: 100,
+        prev: gs,
+        nextGuardsHostile: false,
+        nextEnemies: [hostile],
+        updatedEnemiesList: [],
+        updatedStats: gs.playerStats,
+        activeScars: [],
+        updatedEffects: [],
+        nextDefeatedCounts: {},
+        incomingPlayerDamage: 0,
+        incomingPlayerHits: 0,
+        hadPlayerCrit: false,
+        hadPlayerBrace: false,
+        staticLogs,
+        playSound,
+        applyDamageToEnemy: applyDamage
+      });
 
-    expect(res.playerHp).toBeLessThan(100);
-    expect(res.incomingPlayerDamage).toBeGreaterThan(0);
-    expect(res.incomingPlayerHits).toBe(1);
-    expect(staticLogs.some(l => l.includes('Orc Marauder attacks you'))).toBe(true);
-
-    randomSpy.mockRestore();
+      expect(res.playerHp).toBeLessThan(100);
+      expect(res.incomingPlayerDamage).toBeGreaterThan(0);
+      expect(res.incomingPlayerHits).toBe(1);
+      expect(staticLogs.some(l => l.includes('Orc Marauder attacks you'))).toBe(true);
+    } finally {
+      setTestRandomMock(null);
+    }
   });
 
   it('handles civilian NPC schedules and cat movements smoothly', () => {
@@ -501,7 +506,10 @@ describe('Modular AI Engine (src/hooks/ai/)', () => {
     expect(res.nextCaravanTravel?.isTacticalCombat).toBe(false);
     expect(res.nextCaravanTravel?.currentEncounter?.resolved).toBe(true);
     expect(res.updatedStats.gold).toBe(225);
-    expect(res.updatedStats.xp).toBe(150);
+    expect(res.updatedStats.level).toBe(2);
+    expect(res.updatedStats.xp).toBe(50);
+    expect(res.updatedStats.nextLevelXp).toBe(150);
     expect(playSound).toHaveBeenCalledWith('victory');
+    expect(playSound).toHaveBeenCalledWith('levelUp');
   });
 });

@@ -6,6 +6,7 @@
 import { TileType, GameState } from '../../types';
 import { ElementalTile, ElementType } from '../../types/elemental';
 import { isPlayerInvincible } from '../invincibility';
+import { nextRunInt, runChance } from '../../engine/rules/DeterministicRng';
 
 export interface ElementalPropagationResult {
   updatedFields: ElementalTile[];
@@ -76,7 +77,7 @@ export function addOrReinforceElementalTile(
   return [
     ...fields,
     {
-      id: `elem_${element}_${x}_${y}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      id: `elem_${element}_${x}_${y}_${nextRunInt(100000, 999999)}`,
       x,
       y,
       element,
@@ -278,7 +279,7 @@ export function advanceElementalPropagation(
 
           // Damage player if in blast
           if (bx === px && by === py && !isPlayerInvincible(state, state.playerStats)) {
-            const dmg = Math.floor(Math.random() * 10) + 15;
+            const dmg = nextRunInt(15, 24);
             playerDamage += dmg;
             floaters.push({ x: px, y: py, text: `-${dmg} Blast`, type: 'dmg' });
           }
@@ -286,7 +287,7 @@ export function advanceElementalPropagation(
           // Damage enemies in blast
           for (const enemy of state.enemies) {
             if (enemy.x === bx && enemy.y === by && enemy.hp > 0) {
-              const dmg = Math.floor(Math.random() * 12) + 18;
+              const dmg = nextRunInt(18, 29);
               entityDamages.push({ entityId: enemy.id, damage: dmg });
               floaters.push({ x: bx, y: by, text: `-${dmg} Blast`, type: 'crit' });
             }
@@ -296,7 +297,7 @@ export function advanceElementalPropagation(
           const tile = map[by]?.[bx];
           if (tile && isTileFlammable(tile)) {
             newSpreadFields.push({
-              id: `elem_fire_${bx}_${by}_${Date.now()}`,
+              id: `elem_fire_${bx}_${by}_${nextRunInt(100000, 999999)}`,
               x: bx,
               y: by,
               element: 'fire',
@@ -389,7 +390,7 @@ export function advanceElementalPropagation(
 
       // Deal fire damage to player if standing in fire
       if (elem.x === px && elem.y === py && !isPlayerInvincible(state, state.playerStats)) {
-        const fireDmg = Math.floor(Math.random() * 3) + 3;
+        const fireDmg = nextRunInt(3, 5);
         playerDamage += fireDmg;
         logs.push({
           text: `🔥 You take ${fireDmg} searing fire damage from the burning ground!`,
@@ -401,7 +402,7 @@ export function advanceElementalPropagation(
       // Deal fire damage to enemies standing in fire
       for (const enemy of state.enemies) {
         if (enemy.x === elem.x && enemy.y === elem.y && enemy.hp > 0) {
-          const eFireDmg = Math.floor(Math.random() * 4) + 4;
+          const eFireDmg = nextRunInt(4, 7);
           entityDamages.push({ entityId: enemy.id, damage: eFireDmg });
           floaters.push({ x: enemy.x, y: enemy.y, text: `-${eFireDmg} Fire`, type: 'dmg' });
         }
@@ -409,7 +410,7 @@ export function advanceElementalPropagation(
 
       // Cellular Fire Spread to orthogonal/diagonal neighbors
       const spreadChance = isDryWeather ? 0.55 : isWetWeather ? 0.08 : 0.35;
-      if (Math.random() < spreadChance && elem.intensity >= 1) {
+      if (runChance(spreadChance) && elem.intensity >= 1) {
         const neighbors = [
           { x: elem.x + 1, y: elem.y },
           { x: elem.x - 1, y: elem.y },
@@ -425,7 +426,7 @@ export function advanceElementalPropagation(
             if (isTileFlammable(nTile)) {
               if (!fieldLookup.has(`${n.x},${n.y}:fire`)) {
                 newSpreadFields.push({
-                  id: `elem_fire_${n.x}_${n.y}_${Date.now()}_${Math.random()}`,
+                  id: `elem_fire_${n.x}_${n.y}_${nextRunInt(100000, 999999)}`,
                   x: n.x,
                   y: n.y,
                   element: 'fire',
@@ -438,7 +439,7 @@ export function advanceElementalPropagation(
               // Water border produces steam
               if (!fieldLookup.has(`${n.x},${n.y}:steam`)) {
                 newSpreadFields.push({
-                  id: `elem_steam_${n.x}_${n.y}_${Date.now()}_${Math.random()}`,
+                  id: `elem_steam_${n.x}_${n.y}_${nextRunInt(100000, 999999)}`,
                   x: n.x,
                   y: n.y,
                   element: 'steam',
@@ -468,7 +469,7 @@ export function advanceElementalPropagation(
     else if (elem.element === 'shock') {
       // Conductive shock damage to entities in the electrified area
       if (elem.x === px && elem.y === py && !isPlayerInvincible(state, state.playerStats)) {
-        const shockDmg = Math.floor(Math.random() * 4) + 4;
+        const shockDmg = nextRunInt(4, 7);
         playerDamage += shockDmg;
         logs.push({
           text: `⚡ Electrified water shocks your body for ${shockDmg} shock damage!`,
@@ -479,7 +480,7 @@ export function advanceElementalPropagation(
 
       for (const enemy of state.enemies) {
         if (enemy.x === elem.x && enemy.y === elem.y && enemy.hp > 0) {
-          const eShockDmg = Math.floor(Math.random() * 5) + 5;
+          const eShockDmg = nextRunInt(5, 9);
           entityDamages.push({ entityId: enemy.id, damage: eShockDmg });
           floaters.push({ x: enemy.x, y: enemy.y, text: `-${eShockDmg} Shock`, type: 'dmg' });
         }

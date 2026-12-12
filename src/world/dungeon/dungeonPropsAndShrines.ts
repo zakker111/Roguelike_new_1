@@ -5,6 +5,7 @@
 
 import { TileType, DungeonProp } from '../../types';
 import { generateDungeonDecorProps } from '../../utils/decorEngine';
+import { DeterministicRng, forkRunRng } from '../../engine/rules/DeterministicRng';
 
 export const SHRINE_TEMPLATES = [
   {
@@ -51,28 +52,31 @@ export const SHRINE_TEMPLATES = [
   }
 ];
 
-export function generateDungeonProps(map: TileType[][], depth: number): DungeonProp[] {
-  const propsList: DungeonProp[] = generateDungeonDecorProps(map, depth);
+export function generateDungeonProps(map: TileType[][], depth: number, seed?: number): DungeonProp[] {
+  const rng = seed !== undefined ? new DeterministicRng(seed) : forkRunRng(`props_depth_${depth}`);
+  const rngFloat = () => rng.nextFloat();
+
+  const propsList: DungeonProp[] = generateDungeonDecorProps(map, depth, rngFloat);
   const height = map.length;
   const width = map[0]?.length || 0;
 
   // Ensure exactly 2 unique double-edged shrines per dungeon floor
-  const shuffledShrines = [...SHRINE_TEMPLATES].sort(() => 0.5 - Math.random());
+  const shuffledShrines = rng.shuffle(SHRINE_TEMPLATES);
   const shrinesToSpawn = shuffledShrines.slice(0, 2);
 
   let shrinesSpawned = 0;
   let shrineAttempts = 0;
   while (shrinesSpawned < shrinesToSpawn.length && shrineAttempts < 1000) {
     shrineAttempts++;
-    const rx = Math.floor(Math.random() * width);
-    const ry = Math.floor(Math.random() * height);
+    const rx = Math.floor(rngFloat() * width);
+    const ry = Math.floor(rngFloat() * height);
 
     if (map[ry]?.[rx] === TileType.Floor) {
       const dup = propsList.some(p => p.x === rx && p.y === ry);
       if (!dup) {
         const s = shrinesToSpawn[shrinesSpawned];
         propsList.push({
-          id: `d_shrine_${s.id_prefix}_${Date.now()}_${Math.random()}`,
+          id: `d_shrine_${s.id_prefix}_${depth}_${rx}_${ry}`,
           x: rx,
           y: ry,
           char: s.char,

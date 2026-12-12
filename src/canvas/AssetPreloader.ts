@@ -24,6 +24,8 @@ export class AssetPreloader {
 
   private pngLoadStatus: Map<string, 'loading' | 'loaded' | 'failed'> = new Map();
   private loadStatus: Map<string, 'loading' | 'loaded' | 'failed'> = new Map();
+  private pngInFlightPromises: Map<string, Promise<boolean>> = new Map();
+  private preloadAllPromise: Promise<boolean> | null = null;
   private listeners: Set<(atlasKey: string) => void> = new Set();
 
   private activeSource: TilesetSourceType = getStoredTilesetSource();
@@ -60,7 +62,7 @@ export class AssetPreloader {
 
   public toggleSource(): TilesetSourceType {
     const next = this.activeSource === 'classic_png' ? 'classic_code' : 'classic_png';
-    this.setSource(next);
+    void this.setSource(next);
     return next;
   }
 
@@ -111,25 +113,19 @@ export class AssetPreloader {
   }
 
   /**
-   * Preloads a single PNG mockup atlas file from URL
+   * Preloads a single PNG mockup atlas file from URL (single-flight deduplicated)
    */
   public preloadPng(key: string, url?: string): Promise<boolean> {
     const targetUrl = url || PNG_MOCKUP_URLS[key];
     if (!targetUrl) return Promise.resolve(false);
 
-    if (this.pngLoadStatus.get(key) === 'loaded' && this.pngCache.has(key)) {
+    if (this.pngLoadStatus.get(key) === 'loaded' && (this.pngCache.has(key) || typeof Image === 'undefined')) {
       return Promise.resolve(true);
     }
 
-    if (this.pngLoadStatus.get(key) === 'loading') {
-      return new Promise((resolve) => {
-        const checkInterval = setInterval(() => {
-          if (this.pngLoadStatus.get(key) !== 'loading') {
-            clearInterval(checkInterval);
-            resolve(this.pngLoadStatus.get(key) === 'loaded');
-          }
-        }, 50);
-      });
+    const existingPromise = this.pngInFlightPromises.get(key);
+    if (existingPromise) {
+      return existingPromise;
     }
 
     this.pngLoadStatus.set(key, 'loading');
@@ -140,31 +136,91 @@ export class AssetPreloader {
       return Promise.resolve(true);
     }
 
-    return new Promise((resolve) => {
+    const loadPromise = new Promise<boolean>((resolve) => {
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.onload = () => {
         this.pngCache.set(key, img);
+        if (!this.imageCache.has(key)) {
+          this.imageCache.set(key, img);
+        }
         this.pngLoadStatus.set(key, 'loaded');
         this.loadStatus.set(key, 'loaded');
+        this.pngInFlightPromises.delete(key);
         this.notifyChange(key);
         resolve(true);
       };
       img.onerror = () => {
         this.pngLoadStatus.set(key, 'failed');
+        this.pngInFlightPromises.delete(key);
         resolve(false);
       };
       img.src = targetUrl;
     });
+
+    this.pngInFlightPromises.set(key, loadPromise);
+    return loadPromise;
   }
 
   /**
-   * Preloads all static PNG mockup atlases from /public/tilesets/
+   * Preloads all static PNG mockup atlases from /public/tilesets/ with single-flight deduplication
    */
-  public async preloadAllPngs(): Promise<boolean> {
-    const promises = Object.entries(PNG_MOCKUP_URLS).map(([key, url]) => this.preloadPng(key, url));
-    const results = await Promise.all(promises);
-    return results.every(Boolean);
+  public preloadAllPngs(): Promise<boolean> {
+    if (this.preloadAllPromise) {
+      return this.preloadAllPromise;
+    }
+
+    const promise = (async () => {
+      try {
+        const promises = Object.entries(PNG_MOCKUP_URLS).map(([key, url]) => this.preloadPng(key, url));
+        const results = await Promise.all(promises);
+        return results.every(Boolean);
+      } finally {
+        this.preloadAllPromise = null;
+      }
+    })();
+
+    this.preloadAllPromise = promise;
+    return promise;
+  }
+
+  public getPreloadProgress(): {
+    total: number;
+    loaded: number;
+    failed: number;
+    loading: number;
+    ready: boolean;
+  } {
+    const keys = Object.keys(PNG_MOCKUP_URLS);
+    let loaded = 0;
+    let failed = 0;
+    let loading = 0;
+
+    for (const key of keys) {
+      const status = this.pngLoadStatus.get(key);
+      if (status === 'loaded') loaded++;
+      else if (status === 'failed') failed++;
+      else if (status === 'loading') loading++;
+    }
+
+    const total = keys.length;
+    return {
+      total,
+      loaded,
+      failed,
+      loading,
+      ready: total > 0 && loaded === total,
+    };
+  }
+
+  public isAllPngsReady(): boolean {
+    return this.getPreloadProgress().ready;
+  }
+
+  public resetPngPreloadStatus(): void {
+    this.pngLoadStatus.clear();
+    this.pngInFlightPromises.clear();
+    this.preloadAllPromise = null;
   }
 
   // Backward compatibility alias

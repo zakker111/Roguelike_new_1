@@ -92,14 +92,49 @@ export function generateTownChunk(ctx: OverworldGenContext): void {
     };
   });
 
-  // Empty guild house reserved space
+  // Empty guild house reserved space (placed dynamically without colliding with shifted buildings or harbor)
+  const guildW = 8;
+  const guildH = 7;
+  const maxAllowedX = isPortTown ? Math.min(width - guildW - 4, width - 19 - guildW) : width - guildW - 4;
+  const isGuildPlotClear = (px: number, py: number): boolean => {
+    if (px < 4 || py < 3 || px > maxAllowedX || py > height - guildH - 3) return false;
+    // Keep clear of main crossroads & central town square
+    if (px <= midX + 2 && px + guildW - 1 >= midX - 2 && py <= midY + 2 && py + guildH - 1 >= midY - 2) return false;
+    if (px <= midX + 1 && px + guildW - 1 >= midX) return false;
+    if (py <= midY + 1 && py + guildH - 1 >= midY) return false;
+    // Keep 1-tile perimeter buffer from existing buildings so walls/doors/signpost never clash
+    return !housesList.some((b) =>
+      px <= b.x + b.w &&
+      px + guildW >= b.x &&
+      py <= b.y + b.h &&
+      py + guildH >= b.y
+    );
+  };
+
+  let guildPlot = { x: 38, y: 4 };
+  if (!isGuildPlotClear(guildPlot.x, guildPlot.y)) {
+    let found = false;
+    for (let radius = 1; radius <= 28 && !found; radius++) {
+      for (let dy = -radius; dy <= radius && !found; dy++) {
+        for (let dx = -radius; dx <= radius && !found; dx++) {
+          const cx = 38 + dx;
+          const cy = 4 + dy;
+          if (isGuildPlotClear(cx, cy)) {
+            guildPlot = { x: cx, y: cy };
+            found = true;
+          }
+        }
+      }
+    }
+  }
+
   housesList.push({
     id: 'empty_guild_house',
     name: 'Empty Guild House (Reserved)',
-    x: 38,
-    y: 4,
-    w: 8,
-    h: 7
+    x: guildPlot.x,
+    y: guildPlot.y,
+    w: guildW,
+    h: guildH
   });
 
   // 5. Second Floor Detection

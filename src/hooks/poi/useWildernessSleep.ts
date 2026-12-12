@@ -7,6 +7,8 @@ import { useCallback } from 'react';
 import { GameState } from '../../types';
 import { formatGameTime } from '../../utils/overworld';
 import { analyzeCampsiteSurroundings, rollWildernessAmbush } from '../../utils/wildernessCamping';
+import { healFollowersOnRest } from '../../utils/followerCare';
+import { getRunRngState, setRunRngState } from '../../engine/rules/DeterministicRng';
 
 export interface UseWildernessSleepParams {
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
@@ -21,10 +23,16 @@ export function useWildernessSleep({
 }: UseWildernessSleepParams) {
   const handleConfirmSleep = useCallback((hours: number, hpHealed: number, mpHealed: number) => {
     setIsSleepOpen(false);
+    let sideEffectsScheduled = false;
 
     setGameState((prev) => {
+      if (prev.rngState !== undefined) {
+        setRunRngState(prev.rngState);
+      }
+
       const analysis = analyzeCampsiteSurroundings(prev);
       const ambushResult = rollWildernessAmbush(prev, hours, analysis);
+      const nextRngState = getRunRngState();
 
       if (ambushResult.isAmbushed) {
         // Sleep interrupted by nocturnal ambush!
@@ -32,7 +40,7 @@ export function useWildernessSleep({
         const advancedTime = (prev.gameTime + passedHours * 60) % 1440;
         const formattedTime = formatGameTime(advancedTime).timeStr;
 
-        const partialHpRatio = passedHours / hours;
+        const partialHpRatio = hours > 0 ? passedHours / hours : 0;
         const partialHp = Math.max(1, Math.round(hpHealed * partialHpRatio));
         const partialMp = Math.max(1, Math.round(mpHealed * partialHpRatio));
 
@@ -43,7 +51,6 @@ export function useWildernessSleep({
           exhaustion: Math.max(0, (prev.playerStats.exhaustion || 0) - passedHours * 20),
         };
 
-        playSound('bump');
         const nextLogs = [...prev.logs];
         nextLogs.push({
           id: `ambush_${Date.now()}`,
@@ -52,20 +59,35 @@ export function useWildernessSleep({
           timestamp: formattedTime,
         });
 
-        // Add ambush predators to room
-        const nextEnemies = [...prev.enemies, ...ambushResult.enemies];
+        // Add ambush predators to room and apply partial rest healing to followers
+        const folHealRatio = analysis.shelterType === 'field_tent' || analysis.shelterType === 'inn_bed'
+          ? Math.min(1.0, (passedHours / Math.max(1, hours)) * 0.75)
+          : Math.min(0.45, (passedHours / Math.max(1, hours)) * 0.45);
+        const syncedRestFol = healFollowersOnRest(prev.followers, prev.enemies, folHealRatio);
+        const nextEnemies = [...syncedRestFol.enemies, ...ambushResult.enemies];
 
-        const ev = new CustomEvent('spawn-game-effect', {
-          detail: { x: prev.playerX, y: prev.playerY, text: `💥 AMBUSH!`, type: 'crit' },
-        });
-        window.dispatchEvent(ev);
+        if (!sideEffectsScheduled) {
+          sideEffectsScheduled = true;
+          const px = prev.playerX;
+          const py = prev.playerY;
+          setTimeout(() => {
+            playSound('bump');
+            if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('spawn-game-effect', {
+                detail: { x: px, y: py, text: `💥 AMBUSH!`, type: 'crit' },
+              }));
+            }
+          }, 0);
+        }
 
         return {
           ...prev,
           playerStats: nextStats,
           gameTime: advancedTime,
+          followers: syncedRestFol.followers,
           enemies: nextEnemies,
           logs: nextLogs,
+          rngState: nextRngState,
         };
       }
 
@@ -117,27 +139,50 @@ export function useWildernessSleep({
         };
       }
 
-      playSound('loot');
+      // Restore follower health: 100% next to Field Tent or Inn Bed, 50% anywhere else in wilderness
+      const peacefulFolRatio =
+        analysis.shelterType === 'field_tent' || analysis.shelterType === 'inn_bed'
+          ? 1.0
+          : analysis.shelterType === 'campfire'
+          ? 0.65
+          : 0.5;
+      const syncedFol = healFollowersOnRest(prev.followers, prev.enemies, peacefulFolRatio);
+
+      const allyHealNote = syncedFol.healedCount > 0
+        ? ` Allies recovered (${peacefulFolRatio >= 1 ? 'Full HP' : `${Math.round(peacefulFolRatio * 100)}% HP`}).`
+        : '';
       nextLogs.push({
         id: `rest_${Date.now()}`,
-        text: `🛏️ [${analysis.title}]: You slept peacefully for ${hours} hour(s) until ${formattedTime}. Restored +${hpHealed} HP and +${mpHealed} MP!`,
+        text: `🛏️ [${analysis.title}]: You slept peacefully for ${hours} hour(s) until ${formattedTime}. Restored +${hpHealed} HP and +${mpHealed} MP!${allyHealNote}`,
         type: 'loot' as const,
         timestamp: formattedTime,
       });
 
-      const ev = new CustomEvent('spawn-game-effect', {
-        detail: { x: prev.playerX, y: prev.playerY, text: `Rested +${hpHealed} HP! 💤`, type: 'heal' },
-      });
-      window.dispatchEvent(ev);
+      if (!sideEffectsScheduled) {
+        sideEffectsScheduled = true;
+        const px = prev.playerX;
+        const py = prev.playerY;
+        setTimeout(() => {
+          playSound('loot');
+          if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('spawn-game-effect', {
+              detail: { x: px, y: py, text: `Rested +${hpHealed} HP! 💤`, type: 'heal' },
+            }));
+          }
+        }, 0);
+      }
 
       return {
         ...prev,
         playerStats: nextStats,
         gameTime: advancedTime,
+        followers: syncedFol.followers,
+        enemies: syncedFol.enemies,
         townReputation: nextRep,
         areGuardsHostile: nextGuardsHostile,
         activeFoodBuff: restingBuff,
         logs: nextLogs,
+        rngState: nextRngState,
       };
     });
   }, [setIsSleepOpen, setGameState, playSound]);

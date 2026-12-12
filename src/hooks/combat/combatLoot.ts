@@ -10,6 +10,8 @@ import {
 import { getEffectiveAttribute, generateRandomLootGear } from '../../utils/gameUtils';
 import { formatGameTime } from '../../utils/overworld';
 import { getRandomFactionSpoils } from '../../world/skirmish/factionSpoils';
+import { executeLootPipeline } from '../../events/pipeline/pipelines/lootPipeline';
+import { nextRunInt, runChance } from '../../engine/rules/DeterministicRng';
 
 export interface CombatLootResult {
   gainedXp: number;
@@ -57,16 +59,27 @@ export function generateCombatLoot(
       : 15) * xpMult
   );
   const baseGold = isBoss
-    ? Math.floor(Math.random() * 50) + 50 + prev.playerStats.depth * 15
+    ? nextRunInt(50, 99) + prev.playerStats.depth * 15
     : isDragon
-    ? Math.floor(Math.random() * 80) + 80
-    : Math.floor(Math.random() * 8) + 4 + prev.playerStats.depth * 3;
-  const goldVal = Math.round(baseGold * goldMult);
+    ? nextRunInt(80, 159)
+    : nextRunInt(4, 11) + prev.playerStats.depth * 3;
+  const effectiveLck = getEffectiveAttribute(prev, 'lck');
+  const lootCtx = executeLootPipeline({
+    sourceEntityId: updatedEnemy.id,
+    sourceEntityName: updatedEnemy.name,
+    killerId: 'player',
+    isPlayerKiller: true,
+    baseGold,
+    goldMultiplier: goldMult,
+    luckScore: effectiveLck,
+    itemDropChanceMultiplier: 1.0,
+  });
+  const goldVal = lootCtx.cancelled ? 0 : lootCtx.finalGold;
 
   let newCorpse: Corpse | undefined;
   if (!isLootGoblin) {
     newCorpse = {
-      id: `corpse_${Date.now()}_${Math.random()}`,
+      id: `corpse_${prev.playerStats.turnsPlayed}_${updatedEnemy.id}_${nextRunInt(100, 999)}`,
       x: updatedEnemy.x,
       y: updatedEnemy.y,
       char: updatedEnemy.char,
@@ -80,7 +93,7 @@ export function generateCombatLoot(
 
   const splatters: BloodSplatter[] = [
     {
-      id: `splatter_slain_${Date.now()}_${Math.random()}`,
+      id: `splatter_slain_${prev.playerStats.turnsPlayed}_${updatedEnemy.id}_${nextRunInt(100, 999)}`,
       x: updatedEnemy.x,
       y: updatedEnemy.y,
       intensity: isBoss || isDragon ? 5 : 3,
@@ -92,23 +105,24 @@ export function generateCombatLoot(
     (k) => k !== 'mat_wood' && k !== 'mat_raw_meat' && k !== 'mat_cooked_meat'
   );
   const rolledGiftMat = materialRewards.length > 0
-    ? materialRewards[Math.floor(Math.random() * materialRewards.length)]
+    ? materialRewards[nextRunInt(0, materialRewards.length - 1)]
     : 'mat_iron';
 
   const droppedEquip: EquipmentItem[] = [];
-  const effectiveLck = getEffectiveAttribute(prev, 'lck');
   const luckBonus =
     Math.max(0, effectiveLck - 10) * (gameConfig?.worldRates?.equipmentDropRateBonusPerLuck ?? 0.03);
-  const finalDropChance = Math.min(0.85, 0.22 + luckBonus);
-  if (!isAnimal && (isBoss || isDragon || Math.random() < finalDropChance)) {
+  const finalDropChance = lootCtx.cancelled
+    ? 0
+    : Math.min(0.85, (0.22 + luckBonus) * lootCtx.itemDropChanceMultiplier);
+  if (!isAnimal && !lootCtx.cancelled && (isBoss || isDragon || runChance(finalDropChance))) {
     const gear = generateRandomLootGear(isBoss, isDragon, updatedEnemy.name || 'Monster');
     if (gear) droppedEquip.push(gear);
   }
 
   let bossMats = [rolledGiftMat || 'mat_iron'];
   let bossCats =
-    !isAnimal && Math.random() > 0.65
-      ? [['cat_fire', 'cat_frost', 'cat_poison', 'cat_lightning', 'cat_shadow'][Math.floor(Math.random() * 5)]]
+    !isAnimal && runChance(0.35)
+      ? [['cat_fire', 'cat_frost', 'cat_poison', 'cat_lightning', 'cat_shadow'][nextRunInt(0, 4)]]
       : [];
 
   let goblinMats: string[] = [];
@@ -124,13 +138,13 @@ export function generateCombatLoot(
       const dropMats = ['mat_iron', 'mat_steel', 'mat_mithril', 'mat_obsidian'];
       const dropCats = ['cat_fire', 'cat_frost', 'cat_poison', 'cat_lightning', 'cat_shadow'];
       goblinMats = [
-        dropMats[Math.floor(Math.random() * dropMats.length)],
-        dropMats[Math.floor(Math.random() * dropMats.length)],
-        dropMats[Math.floor(Math.random() * dropMats.length)]
+        dropMats[nextRunInt(0, dropMats.length - 1)],
+        dropMats[nextRunInt(0, dropMats.length - 1)],
+        dropMats[nextRunInt(0, dropMats.length - 1)]
       ];
       goblinCats = [
-        dropCats[Math.floor(Math.random() * dropCats.length)],
-        dropCats[Math.floor(Math.random() * dropCats.length)]
+        dropCats[nextRunInt(0, dropCats.length - 1)],
+        dropCats[nextRunInt(0, dropCats.length - 1)]
       ];
     }
   }
@@ -143,20 +157,18 @@ export function generateCombatLoot(
       'mat_void_shard',
       'mat_royal_iron'
     ];
-    const m1 =
-      legendaryMats[Math.floor(Math.random() * legendaryMats.length)] === 'mat_dragon_scale'
-        ? 'mat_dragonscale'
-        : legendaryMats[Math.floor(Math.random() * legendaryMats.length)];
+    const m1Choice = legendaryMats[nextRunInt(0, legendaryMats.length - 1)];
+    const m1 = m1Choice === 'mat_dragon_scale' ? 'mat_dragonscale' : m1Choice;
     const m2 =
-      legendaryMats[(Math.floor(Math.random() * (legendaryMats.length - 1)) + 1) % legendaryMats.length] ===
+      legendaryMats[(nextRunInt(0, legendaryMats.length - 2) + 1) % legendaryMats.length] ===
       'mat_dragon_scale'
         ? 'mat_dragonscale'
         : 'mat_obsidian';
     bossMats = [m1, m2];
 
     const allCats = ['cat_fire', 'cat_frost', 'cat_poison', 'cat_lightning', 'cat_shadow'];
-    const c1 = allCats[Math.floor(Math.random() * allCats.length)];
-    const c2 = allCats[(Math.floor(Math.random() * (allCats.length - 1)) + 1) % allCats.length];
+    const c1 = allCats[nextRunInt(0, allCats.length - 1)];
+    const c2 = allCats[(nextRunInt(0, allCats.length - 2) + 1) % allCats.length];
     bossCats = [c1, c2];
   }
 
@@ -178,7 +190,7 @@ export function generateCombatLoot(
 
   const isBloodMoon = prev.bloodMoonTurnsLeft !== undefined && prev.bloodMoonTurnsLeft > 0;
   const dragonCatalysts = ['cat_fire', 'cat_frost', 'cat_poison', 'cat_lightning', 'cat_shadow'];
-  const randomDragonCatalyst = dragonCatalysts[Math.floor(Math.random() * dragonCatalysts.length)];
+  const randomDragonCatalyst = dragonCatalysts[nextRunInt(0, dragonCatalysts.length - 1)];
 
   let finalMats = (isAnimal
     ? animalMats
@@ -259,9 +271,9 @@ export function generateCombatLoot(
       type: 'loot',
       timestamp: formatGameTime(prev.gameTime).timeStr
     });
-  } else if (updatedEnemy.faction === 'outlaw_bandits' && Math.random() < 0.35) {
+  } else if (updatedEnemy.faction === 'outlaw_bandits' && runChance(0.35)) {
     finalMats = [...finalMats, 'mat_smuggler_key'];
-  } else if (updatedEnemy.faction === 'iron_fang_orcs' && Math.random() < 0.40) {
+  } else if (updatedEnemy.faction === 'iron_fang_orcs' && runChance(0.40)) {
     finalMats = [...finalMats, 'mat_tempered_scrap'];
   }
 
@@ -270,10 +282,10 @@ export function generateCombatLoot(
   }
 
   const newLootPile: LootPile = {
-    id: `loot_${Date.now()}_${Math.random()}`,
+    id: `loot_${prev.playerStats.turnsPlayed}_${updatedEnemy.id}_${nextRunInt(100, 999)}`,
     x: updatedEnemy.x,
     y: updatedEnemy.y,
-    gold: isAnimal ? 0 : isLootGoblin ? Math.floor(Math.random() * 80) + 50 : goldVal,
+    gold: isAnimal ? 0 : isLootGoblin ? nextRunInt(50, 129) : goldVal,
     materials: finalMats,
     catalysts: finalCats,
     equipment: droppedEquip

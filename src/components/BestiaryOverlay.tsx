@@ -350,9 +350,9 @@ export default function BestiaryOverlay({ defeatedEnemiesCount = {}, onClose, in
                         <Zap className="w-4 h-4" />
                       </div>
                       <div>
-                        <span className="text-[9px] font-mono text-slate-500 block">ACT DELAY</span>
+                        <span className="text-[9px] font-mono text-slate-500 block">TURN SPEED</span>
                         <span className="text-sm font-bold text-emerald-400 font-mono">
-                          {activeEntry.speed === 1.0 ? '1.0x (Standard)' : activeEntry.speed < 1.0 ? `${activeEntry.speed}x (Fast)` : `${activeEntry.speed}x (Slow)`}
+                          {activeEntry.speed === 1.0 ? '1.0x (Standard)' : activeEntry.speed > 1.0 ? `${activeEntry.speed}x (Fast)` : `${activeEntry.speed}x (Slow)`}
                         </span>
                       </div>
                     </div>

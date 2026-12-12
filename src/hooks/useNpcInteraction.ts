@@ -1,8 +1,8 @@
 import { Dispatch, SetStateAction, useCallback } from 'react';
-import { GameState, NPC, Follower, Enemy, EnemyState, GameLogMessage } from '../types';
+import { GameState, NPC, Follower, Enemy, EnemyState, GameLogMessage, TileType, AppTabSetter, SoundCallback, LogCallback } from '../types';
 import { LEVEL_WIDTH, LEVEL_HEIGHT } from '../utils/gameUtils';
 import { computeFOV } from '../utils/ai';
-import { generateOverworldChunk, formatGameTime } from '../utils/overworld';
+import { generateOverworldChunk, formatGameTime, ensureChunkDecompressed } from '../utils/overworld';
 import { combatVfxEngine } from '../canvas/combatVfxEngine';
 import {
   SPECIAL_CAT_NAMES,
@@ -11,13 +11,14 @@ import {
   getStandardFollowerCount,
   createAllCatsFoundCelebrationLog
 } from '../utils/specialCats';
+import { isLuggageFollower } from '../utils/luggageCompanion';
 
 export interface UseNpcInteractionParams {
   gameState: GameState;
   setGameState: Dispatch<SetStateAction<GameState>>;
-  addLogMessage: (text: string, type?: string) => void;
-  playSound: (soundName: string) => void;
-  setActiveTab: Dispatch<SetStateAction<'dungeon' | 'forge' | 'chaos' | 'inventory' | 'market' | 'guild' | 'bestiary' | 'chronicles'>>;
+  addLogMessage: LogCallback;
+  playSound: SoundCallback;
+  setActiveTab: AppTabSetter;
   setActiveDialogueNpc: (npc: NPC | null) => void;
   setActiveTravelerNpc: (npc: NPC | null) => void;
   setActiveDrunkNpc: (npc: NPC | null) => void;
@@ -26,8 +27,8 @@ export interface UseNpcInteractionParams {
     followers: Follower[],
     targetX: number,
     targetY: number,
-    map: any[][],
-    activeCompanionQuestsList?: any[]
+    map: TileType[][],
+    activeCompanionQuestsList?: GameState['activeCompanionQuests']
   ) => Enemy[];
 }
 
@@ -61,6 +62,7 @@ export function useNpcInteraction({
     const archetype = linkedFollower?.archetypeId || 'generic';
     
     // Choose appropriate sound
+    const isLuggage = archetype === 'luggage' || isLuggageFollower(follower) || isLuggageFollower(linkedFollower);
     if (archetype === 'cat') {
       playSound('levelUp');
     } else {
@@ -70,6 +72,40 @@ export function useNpcInteraction({
     const lowercaseName = follower.name.toLowerCase();
     let quote = '';
     let effectText = '💬 Chat!';
+
+    if (isLuggage) {
+      const luggageQuotes = [
+        `*CLACK!* The Luggage snaps its mahogany lid shut and shuffles indignantly on hundreds of tiny legs.`,
+        `*Creak-thump!* The Luggage opens a tiny crack, stares silently from its pitch-black interior, and snaps shut again.`,
+        `*Patter-patter-patter.* The Sapient Pearwood chest taps its brass clasp on your boot impatiently.`
+      ];
+      quote = luggageQuotes[Math.floor(Math.random() * luggageQuotes.length)];
+      effectText = '*Clack!*';
+
+      const normTime = gameState.gameTime % 1440;
+      const { timeStr } = formatGameTime(normTime);
+      setGameState(prev => {
+        const truncatedLogs = prev.logs.length > 35 ? prev.logs.slice(1) : prev.logs;
+        return {
+          ...prev,
+          activeFollowerIdForInspect: linkedFollower?.id || prev.activeFollowerIdForInspect,
+          logs: [
+            ...truncatedLogs,
+            {
+              id: `talk_fol_${Date.now()}_${Math.random()}`,
+              text: `[Companion] ${follower.name}: ${quote}`,
+              type: 'info',
+              timestamp: timeStr
+            }
+          ]
+        };
+      });
+      const talkEvent = new CustomEvent('spawn-game-effect', {
+        detail: { x: follower.x, y: follower.y, text: effectText, type: 'heal' },
+      });
+      window.dispatchEvent(talkEvent);
+      return;
+    }
 
     if (archetype === 'cat' || lowercaseName.includes('cat') || lowercaseName.includes('purr') || lowercaseName.includes('whiskers') || lowercaseName.includes('meow')) {
       const catQuotes = [
@@ -458,7 +494,7 @@ export function useNpcInteraction({
         const advancedTime = (prev.gameTime + 480) % 1440;
         const nextLogs = [...prev.logs, {
           id: `sail_${Date.now()}`,
-          text: `⛵ Captain Jack hoists the anchors! You sail across cresting waves to ${destName}... (-400 Gold, 8 hours passage time)`,
+          text: `⛵ Captain Jack hoists the anchors! You sail across cresting waves to ${destName}... (-200 Gold, 8 hours passage time)`,
           type: 'info' as const,
           timestamp: 'VOYAGE'
         }];
@@ -476,7 +512,9 @@ export function useNpcInteraction({
         }
 
         const targetChunkKey = `${targetCx},${targetCy}`;
-        let targetChunk = prev.overworldChunks?.[targetChunkKey];
+        let targetChunk = prev.overworldChunks?.[targetChunkKey]
+          ? ensureChunkDecompressed(prev.overworldChunks[targetChunkKey])
+          : undefined;
         let nextSpawnedCats = prev.spawnedCats ? [...prev.spawnedCats] : [];
         let nextOverworldChunksUpdated = { ...nextOverworldChunks };
         if (!targetChunk) {
@@ -513,7 +551,7 @@ export function useNpcInteraction({
           gameTime: advancedTime,
           playerStats: {
             ...prev.playerStats,
-            gold: Math.max(0, prev.playerStats.gold - 400)
+            gold: Math.max(0, prev.playerStats.gold - 200)
           },
           logs: nextLogs
         };

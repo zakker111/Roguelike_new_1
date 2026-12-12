@@ -4,7 +4,8 @@
 Turn the existing `Roguelike_new_1` project into a reliable, modular, reusable roguelike engine capable of powering multiple genres (fantasy, sci-fi, horror, dungeon crawlers) without breaking the current game or rewriting working systems.
 
 ---
-
+- [x] **AssetPreloader Completion (`src/canvas/AssetPreloader.ts`)**: Single-flight deduplicated PNG atlas preloading (`preloadPng`, `preloadAllPngs`), progress/readiness reporting (`getPreloadProgress`, `isAllPngsReady`), headless fallback, and status reset helpers.
+- [x] **Companion Care, Consumables & STR Carry Capacity (`src/utils/followerCare.ts`, `FollowerInspectOverlay.tsx`, `AlliesRosterView.tsx`)**: Rest HP recovery (100% Field Tent / Tavern Inn, 65% Campfire, 50% open wilderness, 30% Safehouse, 25% Bed cot), +1 passive HP regen every 5 turns when injured, manual Give/Take/Use rations & potions (`follower.consumables`), automatic emergency consumption at `<= 45%` max HP, and STR-based carry weight limits across follower equipment and consumables.
 ## 🏛️ Top 5 Architecture & Code Problems (Audited)
 
 1. **Fragmented Enemy Spawning & Template Resolution Pipelines [High Severity]**
@@ -32,11 +33,9 @@ Turn the existing `Roguelike_new_1` project into a reliable, modular, reusable r
    - *Issue:* Validation scripts checked enemy base stats and item names, but failed to validate spawn table references, enemy ability existence in `AbilityRegistry`, and AI role strings.
    - *Resolution:* Upgraded `scripts/validateContent.cjs` to validate `aiRole` values against known strategies and cross-referenced abilities against `AbilityRegistry`. Caught and resolved 2 real data bugs (`Hiisi` and `Nakki` using obsolete `'flanker'` instead of canonical `'flanking'`).
 
-6, ** special things
-   random event luggage(from terry prachet) it is angry chest it is minor boss and when it hp goes low in event player gets that luggage to rare companion luggage does not attack enemies only attacs if player is low health luggage takes damage but 
-   cannot die luggage flees out from combat when it hase low hp items cannot be eguiped to luggage luggage does not have any tactical information in luggage player can store some items not mutch but some and in luggage player can store infinite ammount of golden 
-   so luggage have capasity of like 10 armor/weapons warieng in weight that needs to be calculated, luggage always follows player but some times luggage can go out from the player away to do its own things but then luggage always comes to a player when some turns are passed
-   luggage is funny companion and it hase many legs and is chest in sprites. there can be only one luggage whit player but events whit luggage can occure untill luggage is beaten and it follows player.
+6. **The Luggage (Terry Pratchett / Discworld Sapient Pearwood Chest) [COMPLETED]**
+   - *Files:* `src/utils/luggageCompanion.ts`, `src/canvas/luggageSpriteRenderer.ts`, `src/canvas/entityLayerRenderer.ts`, `src/hooks/ai/useFollowerAI.ts`, `src/hooks/ai/useEnemyAI.ts`, `src/hooks/ai/aiTurnEnvironment.ts`, `src/hooks/usePlayerAttack.ts`, `src/hooks/useSpellcasting.ts`, `src/components/FollowerInspectOverlay.tsx`, `src/components/inventory/AlliesRosterView.tsx`, `src/components/DungeonGlancePanel.tsx`
+   - *Resolution:* Implemented periodic `Angry Luggage` minor-boss random event until subdued (`<= 25%` HP) into a unique rare companion (`max 1`, free party slot). Stays passive unless player HP is low (`<= 35%`), takes damage yet cannot die (`hp >= 1`), flees combat at low HP (`<= 25%`), cannot equip gear, returns zero tactical advice, provides a weight-limited (`10.0 st`) gear vault + infinite gold storage (`storedGold`), ignores wait stance while occasionally wandering off and returning on its own, and renders with a custom procedural many-legged mahogany chest sprite.
    
 ---
 
@@ -91,8 +90,40 @@ Turn the existing `Roguelike_new_1` project into a reliable, modular, reusable r
 
 ---
 
+## 🚀 Playtest & Production Readiness Roadmap
+
+### Priority 1: Fix Player-Facing Bugs Before Sharing (Highest ROI) [COMPLETED]
+- [x] **1.1 Save & Continue UX Flow (`App.tsx`, `StartScreen.tsx`, `useSaveLoad.ts`, `AppHeaderBar.tsx`)**:
+  - Guarded startup `localStorage` access with `try/catch` via `getSavedGameSummary()` instead of unguarded top-level `localStorage.getItem()`.
+  - Added **Continue Saved Expedition** (`#continue-saved-btn`) on `StartScreen` displaying saved level, depth, turns played, and gold so reloading no longer traps or overwrites runs.
+  - Disabled periodic 60s auto-save while on `StartScreen`, Game Over, or Victory (`enabled: isPlaying && !isGameOver && !isVictory`).
+  - Wired manual **Save** (`#header-save-btn` with confirmation feedback) and **Export JSON** (`#header-export-save-btn`) controls into `AppHeaderBar`.
+- [x] **1.2 React Purity, Audio & Layout Bug Fixes (`App.tsx`, `useCaravanTravel.ts`)**:
+  - Extracted pure helpers (`buildAdvanceCaravanState`, `resolveCaravanEncounterOutcome`) in `useCaravanTravel.ts` so `setActiveTab`, `addLogMessage`, `playSound`, and `ChunkBackgroundCache.invalidate()` never execute inside `setGameState` updaters.
+  - Removed the global `window` `pointerdown` `'click'` SFX listener in `App.tsx` that double-fired audio alongside explicit per-button handlers.
+  - Added manual layout override tracking (`hasManualLayoutOverrideRef`) in `App.tsx` so user Desktop/Mobile toggles persist across window `resize` events.
+  - Replaced the cascading `activeTab === 'chaos'` `useEffect` with a direct `handleSetActiveTab` handler opening the GM panel cleanly.
+
+---
+
+### Priority 2: Bundle, Repo & Engine Polish (Next Before Public Release) [COMPLETED]
+- [x] **2.1 Bundle Size & Code Splitting**: Converted heavy overlays/modals (`AppModalRouter`, `GodPanelOverlay` sub-tabs), secondary tabs (`GameMainViewport`), and end screens (`GameOverScreen`, `VictoryScreen`) to `React.lazy` + `Suspense`, and configured acyclic Vite `manualChunks` (`vendor-react`, `vendor-lucide`, `game-catalogs`, `canvas-engine`, `audio-story-engine`, `world-and-engine`) to drop initial main JS bundle well below 500 kB.
+- [x] **2.2 Repo & Documentation Cleanup**: Removed duplicate `/bun.lock` so `/package-lock.json` is the single lockfile matching `.github/workflows/deploy.yml`, replaced temporary AI Studio URLs in `README.md`, and updated test suite documentation counts.
+- [x] **2.3 Unify Data Registry Bootstrapping**: Consolidated `initCustomRegistries()` (`/src/utils/customRegistryInit.ts`) and `bootstrapGame()` (`/src/game/bootstrap.ts`) so `ContentRegistry` bootstraps all enemies, items, weapons, abilities, and status effects once from JSON catalogs and feeds `window.customEnemies` cleanly.
+- [x] **2.4 Unify Status Effect Engines**: Synced `STATUS_EFFECT_REGISTRY` into `ContentRegistry.effects` (`gameEffects.ts`) and refactored `/src/effects/statusEngine.ts` to delegate creation, stacking, removal, lookup, and stat aggregation through `EffectManager` / `EffectRegistry`.
+- [x] **2.5 Activate Remaining Event Pipelines**: Wired `executeMovementPipeline` (`usePlayerTurnMovement.ts`), `executeLootPipeline` (`combatLoot.ts`), and `executeSpellPipeline` (`useSpellcasting.ts`) into gameplay hooks and added integration tests in `/src/tests/hookPipeline.test.ts`.
+
+---
+
+### Priority 3: Architectural Debt Cleanup (Long-Term Maintainability)
+- [x] **3.1 Remove Legacy/Dead Modules**: Removed stale `src/context/` references in `AGENTS.md` and pruned obsolete `fx.type === 'projectile'` dead code & unused drift import from `GameCanvas.tsx`.
+- [x] **3.2 Tighten TypeScript Contracts**: Eliminated `: any` props on `GameMainViewportProps`, `AppHeaderBarProps`, `UseAppHotkeysParams`, `PlayerStats.statuses`, `GameState` chunk/stair fields, and `src/hooks/ai/` + `src/hooks/ai/tactics/` interfaces.
+- [x] **3.3 Headless Turn & Dungeon Unification**: Connected `TurnEngine` speed scheduling (`scheduleTurnActors`, normalized enemy/boss/archetype `speed` semantics where higher = faster) and `DungeonManager` layout contracts (`rooms_and_corridors`, `bsp_dungeon`, `cellular_cave`) to runtime loops with deterministic seeded PRNG support (`DeterministicRng`) across map, combat, loot, spellcasting, AI, traps/hazards, elemental propagation, scars, caravans, quests, and replayable `ErrorBoundary` bug reports.
+
+---
+
 ## 📊 Verification & Test Metrics
-- Test Suites: 99 passing (744 unit/integration tests).
+- Test Suites: 104 passing (780/780 unit/integration tests).
 - Linting: 0 TypeScript errors (`tsc --noEmit`).
 - Data Catalogs: 31 JSON catalogs validated.
 - Standalone Validation: 0 errors, 0 warnings across all enemies, items, weapons, and drops.

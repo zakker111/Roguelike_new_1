@@ -17,6 +17,7 @@ import { COMBAT_FLAVOR_TEXTS, FALLBACK_FLAVORS } from '../data/combatFlavors';
 import { checkBossPhaseEnrage } from '../utils/combatArchetypes';
 import { formatGameTime } from '../utils/overworld';
 import { getRandomRelicDraft } from '../utils/relics';
+import { applyPlayerXpAndLevelUps } from '../utils/levelUp';
 import { getUpdatedTerritoriesOnKill } from '../utils/caravanAndTerritory';
 import { evaluateActiveOutpostCombat } from '../world/outposts';
 import {
@@ -33,6 +34,18 @@ import { gameEventBus } from '../events/core/EventBus';
 import { entityInterpolationManager } from '../canvas/entityInterpolationManager';
 import { spriteAnimationManager } from '../canvas/spriteAnimationManager';
 import { QuestEngine } from '../engine/quests';
+import {
+  setRunRngState,
+  getRunRngState,
+  nextRunInt,
+  runChance,
+} from '../engine/rules/DeterministicRng';
+import {
+  hasLuggageCompanion,
+  isLuggageBoss,
+  isLuggageBossSubdued,
+  subdueLuggageBossToCompanion,
+} from '../utils/luggageCompanion';
 
 export type { UsePlayerAttackParams };
 
@@ -52,7 +65,7 @@ export function usePlayerAttack({
       const base = weapon.baseType;
       const pool = COMBAT_FLAVOR_TEXTS[base] || FALLBACK_FLAVORS;
       const array = isCrit ? pool.crit : pool.normal;
-      const index = Math.floor(Math.random() * array.length);
+      const index = nextRunInt(0, array.length - 1);
       return array[index].replace(/{name}/g, enemyName);
     },
     []
@@ -69,6 +82,9 @@ export function usePlayerAttack({
 
       const weapon = gameState.currentWeapon || STARTING_WEAPON;
       const stats = getEffectiveStats(gameState.playerStats);
+      if (gameState.rngState !== undefined) {
+        setRunRngState(gameState.rngState);
+      }
 
       const hitCalc = calculatePlayerCombatHit(
         gameState,
@@ -265,6 +281,8 @@ export function usePlayerAttack({
       const isGuard = enemy.isTownGuard;
       const guardWasAttacked = isGuard && !gameState.areGuardsHostile;
 
+      let levelUpScheduled = false;
+
       setGameState((prev) => {
         let nextEnemies = [...prev.enemies];
         let nextLootPiles = prev.lootPiles ? [...prev.lootPiles] : [];
@@ -273,6 +291,8 @@ export function usePlayerAttack({
         let nextDefeatedCounts = prev.defeatedEnemiesCount;
         let nextQuests = prev.quests;
         const updatedLogs = [...prev.logs];
+
+        let nextFollowers = prev.followers;
 
         const targetEnemyIndex = nextEnemies.findIndex((e) => e.id === enemy.id);
         if (targetEnemyIndex === -1) return prev;
@@ -283,7 +303,25 @@ export function usePlayerAttack({
           debuffs: nextDebuffs
         };
 
-        if (updatedEnemy.isBoss && updatedEnemy.hp > 0) {
+        let gainedXp = 0;
+        let extraXpGained = 0;
+        let luggageRecruited = false;
+        if (isLuggageBoss(updatedEnemy) && isLuggageBossSubdued(updatedEnemy) && !hasLuggageCompanion(nextFollowers)) {
+          const subdued = subdueLuggageBossToCompanion(updatedEnemy, nextFollowers, prev.playerStats.level);
+          if (subdued) {
+            nextFollowers = [...nextFollowers, subdued.follower];
+            nextEnemies[targetEnemyIndex] = subdued.allyEnemy;
+            extraXpGained += subdued.xpReward;
+            luggageRecruited = true;
+            addLogMessage(subdued.logText, 'loot');
+            playSound('victory');
+            window.dispatchEvent(new CustomEvent('spawn-game-effect', {
+              detail: { x: updatedEnemy.x, y: updatedEnemy.y, text: '🧳 TAMED!', color: '#fbbf24', type: 'heal' }
+            }));
+          }
+        }
+
+        if (!luggageRecruited && updatedEnemy.isBoss && updatedEnemy.hp > 0) {
           const enrageResult = checkBossPhaseEnrage(updatedEnemy);
           if (enrageResult.isEnragedNow && enrageResult.logMessage) {
             addLogMessage(enrageResult.logMessage, 'danger');
@@ -291,9 +329,6 @@ export function usePlayerAttack({
             updatedEnemy = enrageResult.updatedEnemy;
           }
         }
-
-        let gainedXp = 0;
-        let extraXpGained = 0;
 
         // Chain Lightning secondary arcs
         if (isMagic && activeSpell.id === 'chain_lightning') {
@@ -348,9 +383,9 @@ export function usePlayerAttack({
                     timestamp: formatGameTime(prev.gameTime).timeStr,
                   });
                 });
-                const chainGold = Math.floor(Math.random() * 6) + 2;
+                const chainGold = nextRunInt(2, 7);
                 nextLootPiles.push({
-                  id: `loot_${Date.now()}_${Math.random()}`,
+                  id: `loot_chain_${prev.playerStats.turnsPlayed}_${chainEnemy.id}`,
                   x: chainEnemy.x,
                   y: chainEnemy.y,
                   gold: chainGold,
@@ -359,7 +394,7 @@ export function usePlayerAttack({
                   equipment: []
                 });
                 updatedLogs.push({
-                  id: `chain_kill_${Date.now()}_${Math.random()}`,
+                  id: `chain_kill_${prev.playerStats.turnsPlayed}_${chainEnemy.id}`,
                   text: `💀 ${chainEnemy.name} was electrocuted by the chain! (+15 XP)`,
                   type: 'loot',
                   timestamp: formatGameTime(prev.gameTime).timeStr
@@ -382,7 +417,9 @@ export function usePlayerAttack({
           cancel: () => {},
         });
 
-        if (updatedEnemy.hp <= 0) {
+        if (luggageRecruited) {
+          // Converted Angry Luggage boss into ally companion already above
+        } else if (updatedEnemy.hp <= 0) {
           const lootData = generateCombatLoot(prev, updatedEnemy, gameConfig);
           gainedXp = lootData.gainedXp;
           if (lootData.newCorpse) {
@@ -414,64 +451,23 @@ export function usePlayerAttack({
           }
 
           nextSplatters.push({
-            id: `splatter_dmg_${Date.now()}_${Math.random()}`,
+            id: `splatter_dmg_${prev.playerStats.turnsPlayed}_${updatedEnemy.id}`,
             x: updatedEnemy.x,
             y: updatedEnemy.y,
-            intensity: Math.random() > 0.5 ? 2 : 1,
+            intensity: runChance(0.5) ? 2 : 1,
             color: updatedEnemy.char === 'r' ? '#22c55e' : '#dc2626'
           });
         }
 
         gainedXp += extraXpGained;
-        let updatedXp = prev.playerStats.xp + gainedXp;
-        let level = prev.playerStats.level;
-        let nextThreshold = prev.playerStats.nextLevelXp || 100;
-        let hp = stats.hp;
-        let maxHp = stats.maxHp;
-        let mp = stats.mp - spentMp;
-        let maxMp = stats.maxMp;
-        let atk = stats.atk;
-        let def = stats.def;
-        let unspentPoints = stats.unspentPoints || 0;
-
-        const bonuses = gameConfig.levelUpBonuses;
-        while (updatedXp >= nextThreshold) {
-          level += 1;
-          updatedXp -= nextThreshold;
-          nextThreshold = Math.floor(nextThreshold * bonuses.xpThresholdMultiplier);
-          maxHp += bonuses.maxHp;
-          hp = maxHp;
-          maxMp += bonuses.maxMp;
-          mp = maxMp;
-          atk += bonuses.atk;
-          def += bonuses.def;
-          unspentPoints += bonuses.attributePoints;
-          addLogMessage(
-            `🌟 LEVEL UP! You reached Level ${level}! Got +${bonuses.attributePoints} Attribute Points to spend! (+${bonuses.maxHp} Max HP, +${bonuses.maxMp} Max MP, +${bonuses.def} DEF, +${bonuses.atk} ATK)`,
-            'craft'
-          );
-
-          setTimeout(() => {
-            playSound('levelUp');
-          }, 120);
-
-          setTimeout(() => {
-            setGameState((current) => {
-              const currentRelics = current.playerStats.relics || [];
-              const draft = getRandomRelicDraft(3, currentRelics);
-              setActiveRelicDraft(draft);
-              return current;
-            });
-          }, 300);
-        }
 
         const nextWeapon = updateWeaponDurability(prev.currentWeapon, addLogMessage);
         const nextShield = updateShieldDurability(prev.equippedShield, addLogMessage);
 
         let nextExhaustion = prev.playerStats.exhaustion || 0;
-        if (!isMagic && Math.random() < 0.25) {
+        if (!isMagic && runChance(0.25)) {
           const vigorSaveChance = stats.dex * 0.015 + stats.str * 0.01;
-          if (Math.random() >= vigorSaveChance) {
+          if (!runChance(vigorSaveChance)) {
             nextExhaustion = Math.min(100, nextExhaustion + 2);
             if (nextExhaustion >= 80 && (prev.playerStats.exhaustion || 0) < 80) {
               updatedLogs.push({
@@ -804,7 +800,7 @@ export function usePlayerAttack({
                 timestamp: formatGameTime(prev.gameTime).timeStr
               });
               playSound('victory');
-              updatedXp += bonusXp;
+              gainedXp += bonusXp;
 
               restoredSkirmishOverworld = nextCaravanTravel.savedOverworldState;
               nextCaravanTravel = {
@@ -821,6 +817,37 @@ export function usePlayerAttack({
                 }
               };
             }
+          }
+        }
+
+        const { nextStats: leveledStats, levelsGained, levelUpLogs } = applyPlayerXpAndLevelUps(
+          {
+            ...prev.playerStats,
+            gold: updatedGold,
+            mp: Math.max(0, prev.playerStats.mp - spentMp),
+            exhaustion: nextExhaustion,
+          },
+          gainedXp
+        );
+
+        if (levelsGained > 0) {
+          levelUpLogs.forEach((msg, idx) => {
+            updatedLogs.push({
+              id: `lvl_atk_${Date.now()}_${idx}`,
+              text: msg,
+              type: 'craft',
+              timestamp: formatGameTime(prev.gameTime).timeStr,
+            });
+          });
+          const draft = getRandomRelicDraft(3, prev.playerStats.relics || []);
+          if (!levelUpScheduled) {
+            levelUpScheduled = true;
+            setTimeout(() => {
+              playSound('levelUp');
+            }, 120);
+            setTimeout(() => {
+              setActiveRelicDraft(draft);
+            }, 300);
           }
         }
 
@@ -853,6 +880,7 @@ export function usePlayerAttack({
             chests: nextChests,
           }),
           caravanTravel: nextCaravanTravel,
+          followers: nextFollowers,
           currentWeapon: nextWeapon,
           equippedShield: nextShield,
           townReputation: nextRep,
@@ -863,21 +891,8 @@ export function usePlayerAttack({
           defeatedEnemiesCount: nextDefeatedCounts,
           quests: nextQuests,
           logs: updatedLogs,
-          playerStats: {
-            ...prev.playerStats,
-            gold: updatedGold,
-            xp: updatedXp,
-            level,
-            nextLevelXp: nextThreshold,
-            hp,
-            maxHp,
-            mp,
-            maxMp,
-            atk,
-            def,
-            unspentPoints,
-            exhaustion: nextExhaustion
-          }
+          rngState: getRunRngState(),
+          playerStats: leveledStats
         };
       });
 

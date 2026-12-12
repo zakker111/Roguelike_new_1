@@ -9,6 +9,7 @@ import {
   QuestCategory,
   QuestDifficulty
 } from './types';
+import { nextRunInt, runChance } from '../rules/DeterministicRng';
 
 interface EnemyTargetPool {
   id: string;
@@ -72,7 +73,7 @@ export class QuestGenerator {
       'relic_delve',
       'faction_skirmish',
     ];
-    const category = forcedCategory || categories[Math.floor(Math.random() * categories.length)];
+    const category = forcedCategory || categories[nextRunInt(0, categories.length - 1)];
 
     const id = `radiant_q_${Date.now()}_${this.idCounter++}`;
     const townName = context.townName || 'Oakhaven Hamlet';
@@ -122,14 +123,14 @@ export class QuestGenerator {
     difficulty: QuestDifficulty,
     ctx: QuestGenerationContext
   ): RadiantQuestContract {
-    const bossName = BOUNTY_NAMES[Math.floor(Math.random() * BOUNTY_NAMES.length)];
+    const bossName = BOUNTY_NAMES[nextRunInt(0, BOUNTY_NAMES.length - 1)];
     const mult = this.getDifficultyMultiplier(difficulty);
     const goldReward = Math.round((50 + level * 15) * mult);
     const xpReward = Math.round((60 + level * 20) * mult);
 
     const targetOffset = (id.length % 5) + 1;
-    const targetChunkX = ctx.currentChunkX + (Math.random() > 0.5 ? targetOffset : -targetOffset);
-    const targetChunkY = ctx.currentChunkY + (Math.random() > 0.5 ? targetOffset : -targetOffset);
+    const targetChunkX = ctx.currentChunkX + (runChance(0.5) ? targetOffset : -targetOffset);
+    const targetChunkY = ctx.currentChunkY + (runChance(0.5) ? targetOffset : -targetOffset);
 
     return {
       id,
@@ -172,7 +173,7 @@ export class QuestGenerator {
     ctx: QuestGenerationContext
   ): RadiantQuestContract {
     const eligible = BEAST_TARGETS.filter(b => b.minLevel <= level + 2);
-    const target = eligible[Math.floor(Math.random() * eligible.length)] || BEAST_TARGETS[0];
+    const target = eligible[nextRunInt(0, eligible.length - 1)] || BEAST_TARGETS[0];
     const killCount = Math.min(10, 3 + Math.floor(level / 3));
 
     const mult = this.getDifficultyMultiplier(difficulty);
@@ -220,8 +221,8 @@ export class QuestGenerator {
     ctx: QuestGenerationContext
   ): RadiantQuestContract {
     const eligible = MATERIAL_REQUISITIONS.filter(m => m.minLevel <= level + 1);
-    const mat = eligible[Math.floor(Math.random() * eligible.length)] || MATERIAL_REQUISITIONS[0];
-    const count = mat.baseCount + Math.floor(Math.random() * 2);
+    const mat = eligible[nextRunInt(0, eligible.length - 1)] || MATERIAL_REQUISITIONS[0];
+    const count = mat.baseCount + nextRunInt(0, 1);
 
     const mult = this.getDifficultyMultiplier(difficulty);
     const goldReward = Math.round((40 + level * 12) * mult);

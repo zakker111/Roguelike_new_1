@@ -2,6 +2,7 @@ import { GameState, CaravanEncounter, getMoonPhase } from '../types';
 import { calculateWorldThreatTier } from './worldThreat';
 import caravanEventsData from '../data/caravanEvents.json';
 import caravanBossesData from '../data/caravanBosses.json';
+import { nextRunInt, nextRunRandom, runChance } from '../engine/rules/DeterministicRng';
 
 export const generateRandomCaravanEncounter = (_biome: string, state: GameState): CaravanEncounter => {
   const threatTier = calculateWorldThreatTier(state.playerStats, state.chaosScore || 20);
@@ -26,11 +27,11 @@ export const generateRandomCaravanEncounter = (_biome: string, state: GameState)
   }
   bossChance = Math.min(0.65, bossChance);
 
-  const isBossRoll = Math.random() < bossChance;
+  const isBossRoll = runChance(bossChance);
 
   if (isBossRoll) {
     const bossTemplates = caravanBossesData;
-    const chosenBoss = bossTemplates[Math.floor(Math.random() * bossTemplates.length)];
+    const chosenBoss = bossTemplates[nextRunInt(0, bossTemplates.length - 1)];
 
     return {
       id: `enc_boss_${Date.now()}`,
@@ -51,7 +52,7 @@ export const generateRandomCaravanEncounter = (_biome: string, state: GameState)
   }
 
   // Regular encounters from JSON with threat-scaled difficulty & wagon damage penalty
-  const roll = Math.random();
+  const roll = nextRunRandom();
   const matched = caravanEventsData.find(e => roll < e.threshold) || caravanEventsData[caravanEventsData.length - 1];
   const tpl = matched.template;
 

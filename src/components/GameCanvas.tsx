@@ -4,7 +4,7 @@
  */
 
 import React, { useRef, useEffect, useState } from 'react';
-import { TileType, GameState } from '../types';
+import { GameState } from '../types';
 import { GraphicsVisualMode } from '../canvas/types';
 import { renderTileMap } from '../canvas/tileMapRenderer';
 import { renderElementalFields } from '../canvas/elementalVfxRenderer';
@@ -18,7 +18,7 @@ import { cameraController } from '../canvas/cameraController';
 import { entityInterpolationManager } from '../canvas/entityInterpolationManager';
 import { spriteAnimationManager } from '../canvas/spriteAnimationManager';
 import { combatVfxEngine } from '../canvas/combatVfxEngine';
-import { calculateDirectionalDrift } from '../utils/combatFloaterDrift';
+import type { MeleeSlashType } from '../canvas/meleeVfxEngine';
 import { chunkBackgroundCache } from '../canvas/chunkBackgroundCache';
 import { performanceMonitor } from '../utils/performanceMonitor';
 import { bloomEngine } from '../canvas/bloomEngine';
@@ -26,12 +26,11 @@ import { colorGradingEngine } from '../canvas/colorGradingEngine';
 import { vignetteRenderer } from '../canvas/vignetteRenderer';
 import { setAcousticListenerContext } from '../utils/audio/acousticOcclusion';
 import {
-  SpriteSheetTileMapping,
   SpriteSheetConfig,
   DEFAULT_TILESET_CONFIG,
 } from '../canvas/types';
 
-export type { SpriteSheetTileMapping, SpriteSheetConfig };
+export type { SpriteSheetConfig };
 export { DEFAULT_TILESET_CONFIG };
 
 interface GameCanvasProps {
@@ -47,7 +46,6 @@ function GameCanvasComponent({ gameState, onTileClick, shakeTrigger, graphicsMod
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [dimensions, setDimensions] = useState({ width: 600, height: 400 });
-  const [cameraOffset, setCameraOffset] = useState({ x: 0, y: 0 });
 
   // Synchronize graphics mode with HybridGraphicsEngine
   useEffect(() => {
@@ -62,7 +60,6 @@ function GameCanvasComponent({ gameState, onTileClick, shakeTrigger, graphicsMod
   }, [graphicsMode]);
 
   // --- Tileset & Atlas Synchronization Hook ---
-  const [tilesetImage, setTilesetImage] = useState<HTMLImageElement | null>(null);
   const tilesetConfig = DEFAULT_TILESET_CONFIG; // Managed centrally by AssetPreloader
   const animationTickRef = useRef<number>(0);
 
@@ -79,110 +76,6 @@ function GameCanvasComponent({ gameState, onTileClick, shakeTrigger, graphicsMod
     });
     return unsubscribe;
   }, []);
-
-  // Unified renderer supporting high-fidelity tileset sprites, animated loops, and retro ASCII glyph fallback
-  const drawSpriteOrAscii = (
-    ctx: CanvasRenderingContext2D,
-    rx: number,
-    ry: number,
-    char: string,
-    tileColor: string,
-    glyphColor: string,
-    options: {
-      tileType?: TileType;
-      biome?: string;
-      trapType?: string;
-      chestOpened?: boolean;
-      entityChar?: string;
-      fontSize?: string;
-      alpha?: number;
-    } = {}
-  ) => {
-    const hasAlpha = options.alpha !== undefined;
-    if (hasAlpha) {
-      ctx.globalAlpha = options.alpha!;
-    }
-
-    if (tilesetConfig.enabled && tilesetImage) {
-      let mapping: SpriteSheetTileMapping | undefined;
-
-      // 1. Map lookups by category context
-      if (options.tileType !== undefined) {
-        // Biome specific overrides
-        if (options.biome && tilesetConfig.biomeMappings?.[options.biome]?.[options.tileType]) {
-          mapping = tilesetConfig.biomeMappings[options.biome][options.tileType];
-        } else {
-          mapping = tilesetConfig.tileMappings[options.tileType];
-        }
-      } else if (options.trapType !== undefined) {
-        mapping = tilesetConfig.trapMappings?.[options.trapType];
-      } else if (options.chestOpened !== undefined) {
-        mapping = options.chestOpened
-          ? tilesetConfig.chestMappings?.opened
-          : tilesetConfig.chestMappings?.closed;
-      } else if (options.entityChar !== undefined) {
-        mapping = tilesetConfig.entityMappings?.[options.entityChar];
-      }
-
-      if (mapping) {
-        const size = tilesetConfig.spriteSize;
-        const col = mapping.sx;
-        const row = mapping.sy;
-        const totalFrames = mapping.frameCount || 1;
-        const ticksPerFrame = mapping.ticksPerFrame || 8;
-
-        // Calculate dynamic animation frame based on continuous render tick ticks
-        const currentFrame = totalFrames > 1
-          ? Math.floor(animationTickRef.current / ticksPerFrame) % totalFrames
-          : 0;
-
-        const sourceX = (col + currentFrame) * size;
-        const sourceY = row * size;
-
-        // If rendering a non-floor tile with transparent base, draw standard tileColor as backdrop
-        if (options.tileType !== TileType.Floor && tileColor !== 'transparent') {
-          ctx.fillStyle = tileColor;
-          ctx.fillRect(rx, ry, TILE_SIZE, TILE_SIZE);
-        }
-
-        ctx.drawImage(
-          tilesetImage,
-          sourceX,
-          sourceY,
-          size,
-          size,
-          rx,
-          ry,
-          TILE_SIZE,
-          TILE_SIZE
-        );
-        if (hasAlpha) {
-          ctx.globalAlpha = 1.0;
-        }
-        return;
-      }
-    }
-
-    // Default Fallback: Classic beautifully colored ASCII characters or Emojis
-    if (tileColor !== 'transparent') {
-      ctx.fillStyle = tileColor;
-      ctx.fillRect(rx, ry, TILE_SIZE, TILE_SIZE);
-    }
-
-    if (options.fontSize) {
-      ctx.font = options.fontSize;
-    }
-    ctx.fillStyle = glyphColor;
-    ctx.fillText(char, rx + TILE_SIZE / 2, ry + TILE_SIZE / 2);
-
-    if (options.fontSize) {
-      ctx.font = `bold 14px "JetBrains Mono", Menlo, monospace`;
-    }
-
-    if (hasAlpha) {
-      ctx.globalAlpha = 1.0;
-    }
-  };
 
   // Manage visual effects list
   const effectsRef = useRef<GameVisualEffect[]>([]);
@@ -297,164 +190,27 @@ function GameCanvasComponent({ gameState, onTileClick, shakeTrigger, graphicsMod
       // 2. Update combat VFX engine (projectiles, slashes, decals, floating numbers)
       combatVfxEngine.update();
 
-      // 2b. Update legacy/canvas particle effects in-place without creating new array instances
+      // 2b. Update canvas particle effects in-place without creating new array instances
       const fxList = effectsRef.current;
-      const newTrailParticles: GameVisualEffect[] = [];
       let i = fxList.length - 1;
       while (i >= 0) {
         const fx = fxList[i];
-        if (fx.type === 'projectile') {
-          const nextProgress = (fx.progress || 0) + (fx.speed || 0.08);
-          const startX = fx.startX ?? fx.x;
-          const startY = fx.startY ?? fx.y;
-          const targetX = fx.targetX ?? fx.x;
-          const targetY = fx.targetY ?? fx.y;
+        const isText = fx.type !== 'particle';
+        const speedMultiplier = isText ? 0.28 : 0.40;
+        const decayRate = isText ? 0.018 : 0.016; // ~55 frames of crisp, clear lifetime (~0.9s)
+        fx.x += fx.vx * speedMultiplier;
+        fx.y += fx.vy * speedMultiplier;
+        fx.life -= decayRate;
 
-          const currentX = startX + (targetX - startX) * Math.min(1, nextProgress);
-          const currentY = startY + (targetY - startY) * Math.min(1, nextProgress);
-
-          if (nextProgress >= 1.0) {
-            // LANDED! Spawn impact visual effects
-            if (fx.impactText) {
-              let col = '#f87171'; // pale red default
-              let fxType: 'damage_num' | 'crit_num' | 'heal_num' = 'damage_num';
-
-              if (fx.impactType === 'crit') {
-                col = '#fbbf24'; // bright gold
-                fxType = 'crit_num';
-              } else if (fx.impactType === 'heal') {
-                col = '#22c55e'; // green
-                fxType = 'heal_num';
-              } else if (fx.impactType === 'mana') {
-                col = '#60a5fa'; // blue
-                fxType = 'heal_num';
-              }
-
-              const drift = calculateDirectionalDrift({
-                targetX,
-                targetY,
-                sourceX: startX,
-                sourceY: startY,
-                isCrit: fx.impactType === 'crit',
-              });
-
-              newTrailParticles.push({
-                id: `proj_impact_dmg_${Math.random()}`,
-                type: fxType,
-                x: drift.spawnX,
-                y: drift.spawnY,
-                text: fx.impactText,
-                color: col,
-                vx: drift.vx,
-                vy: drift.vy,
-                life: 1.0,
-                size: fx.impactType === 'crit' ? 14 : 10,
-              });
-
-              // Splatters
-              const splatterCount = fx.impactType === 'crit' ? 10 : 5;
-              for (let s = 0; s < splatterCount; s++) {
-                newTrailParticles.push({
-                  id: `proj_splat_${Math.random()}`,
-                  type: 'particle',
-                  x: targetX + 0.5,
-                  y: targetY + 0.5,
-                  color: fx.color || col,
-                  vx: (Math.random() - 0.5) * 0.16,
-                  vy: (Math.random() - 0.5) * 0.16,
-                  life: 0.8,
-                  size: Math.random() * 2 + 1,
-                });
-              }
-
-              // Shake intensity trigger
-              shakeRef.current.intensity = fx.impactType === 'crit' ? 14 : 7;
-            }
-
-            if (fx.impactHealingText) {
-              newTrailParticles.push({
-                id: `proj_impact_heal_${Math.random()}`,
-                type: 'heal_num',
-                x: startX + 0.5 + (Math.random() - 0.5) * 0.2,
-                y: startY + 0.2,
-                text: fx.impactHealingText,
-                color: '#22c55e',
-                vx: (Math.random() - 0.5) * 0.04,
-                vy: -0.06 - Math.random() * 0.04,
-                life: 1.0,
-                size: 10,
-              });
-            }
-
-            // Remove dead projectile via swap-and-pop
-            fxList[i] = fxList[fxList.length - 1];
-            fxList.pop();
-            i--;
-            continue;
-          }
-
-          // Spawn trail particles during flight
-          if (Math.random() < 0.65) {
-            let trailColor = fx.color || '#38bdf8';
-            let trailSize = Math.random() * 1.5 + 0.8;
-            let trailVx = (Math.random() - 0.5) * 0.04;
-            let trailVy = (Math.random() - 0.5) * 0.04;
-
-            if (fx.projectileType === 'magic_staff') {
-              trailColor = Math.random() > 0.5 ? '#a78bfa' : '#f472b6';
-              trailSize = Math.random() * 2.2 + 1.2;
-            } else if (fx.projectileType === 'electric_wand') {
-              trailColor = Math.random() > 0.4 ? '#fbbf24' : '#f59e0b';
-              trailSize = Math.random() * 1.6 + 0.6;
-              trailVx = (Math.random() - 0.5) * 0.08;
-              trailVy = (Math.random() - 0.5) * 0.08;
-            } else if (fx.projectileType === 'skeleton_bolt') {
-              trailColor = Math.random() > 0.5 ? '#93c5fd' : '#cbd5e1';
-              trailSize = Math.random() * 1.8 + 0.8;
-            } else if (fx.projectileType === 'arrow') {
-              trailColor = Math.random() > 0.6 ? '#b45309' : '#cbd5e1';
-              trailSize = Math.random() * 1.2 + 0.5;
-            }
-
-            newTrailParticles.push({
-              id: `proj_trail_${Math.random()}`,
-              type: 'particle',
-              x: currentX + 0.5,
-              y: currentY + 0.5,
-              color: trailColor,
-              vx: trailVx,
-              vy: trailVy,
-              life: 0.6,
-              size: trailSize,
-            });
-          }
-
-          fx.x = currentX;
-          fx.y = currentY;
-          fx.progress = nextProgress;
-        } else {
-          const isText = fx.type !== 'particle';
-          const speedMultiplier = isText ? 0.28 : 0.40;
-          const decayRate = isText ? 0.018 : 0.016; // ~55 frames of crisp, clear lifetime (~0.9s)
-          fx.x += fx.vx * speedMultiplier;
-          fx.y += fx.vy * speedMultiplier;
-          fx.life -= decayRate;
-
-          if (fx.life <= 0) {
-            fxList[i] = fxList[fxList.length - 1];
-            fxList.pop();
-            i--;
-            continue;
-          }
+        if (fx.life <= 0) {
+          fxList[i] = fxList[fxList.length - 1];
+          fxList.pop();
         }
         i--;
       }
 
-      if (newTrailParticles.length > 0) {
-        fxList.push(...newTrailParticles);
-        if (fxList.length > 100) {
-          fxList.splice(0, fxList.length - 100);
-        }
+      if (fxList.length > 100) {
+        fxList.splice(0, fxList.length - 100);
       }
 
       // 3. Clear Canvas
@@ -522,7 +278,7 @@ function GameCanvasComponent({ gameState, onTileClick, shakeTrigger, graphicsMod
         dimensions,
         tileSize: TILE_SIZE,
         tilesetConfig,
-        tilesetImage,
+        tilesetImage: null,
         animationTick: animationTickRef.current,
       });
 
@@ -546,7 +302,7 @@ function GameCanvasComponent({ gameState, onTileClick, shakeTrigger, graphicsMod
         dimensions,
         tileSize: TILE_SIZE,
         tilesetConfig,
-        tilesetImage,
+        tilesetImage: null,
         animationTick: animationTickRef.current,
         effects: effectsRef.current,
         shakersMap: shakersRef.current,
@@ -641,7 +397,7 @@ function GameCanvasComponent({ gameState, onTileClick, shakeTrigger, graphicsMod
       sourceY?: number;
       weaponType?: string;
       element?: string;
-      slashType?: any;
+      slashType?: MeleeSlashType;
     }>) => {
       let { x, y, text, type, sourceX, sourceY, weaponType, element, slashType } = event.detail;
 
@@ -776,11 +532,13 @@ function GameCanvasComponent({ gameState, onTileClick, shakeTrigger, graphicsMod
       });
     };
 
-    window.addEventListener('spawn-game-effect' as any, handleAddEffect);
-    window.addEventListener('spawn-projectile' as any, handleSpawnProjectile);
+    const onGameEffect = handleAddEffect as EventListener;
+    const onSpawnProjectile = handleSpawnProjectile as EventListener;
+    window.addEventListener('spawn-game-effect', onGameEffect);
+    window.addEventListener('spawn-projectile', onSpawnProjectile);
     return () => {
-      window.removeEventListener('spawn-game-effect' as any, handleAddEffect);
-      window.removeEventListener('spawn-projectile' as any, handleSpawnProjectile);
+      window.removeEventListener('spawn-game-effect', onGameEffect);
+      window.removeEventListener('spawn-projectile', onSpawnProjectile);
     };
   }, []);
 

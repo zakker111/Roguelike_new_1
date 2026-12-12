@@ -7,6 +7,7 @@ import { entityInterpolationManager } from './entityInterpolationManager';
 import { spriteAnimationManager } from './spriteAnimationManager';
 import { combatVfxEngine } from './combatVfxEngine';
 import { renderSubmergedObjectCaustics } from './waterCausticsRenderer';
+import { renderLuggageSprite } from './luggageSpriteRenderer';
 
 const lastEntityPositions = new Map<string, { x: number; y: number }>();
 
@@ -456,14 +457,31 @@ export function renderEntityLayer({
       const isGuard = (enemy as any).isTownGuard || (enemy.name && enemy.name.toLowerCase().includes('guard')) || (enemy.name && enemy.name.toLowerCase().includes('sentry'));
       const resolvedEntityId = isGuard ? 'town_guard' : enemy.id;
       const resolvedChar = isGuard ? '🛡' : enemy.char;
+      const isLuggageUnit = Boolean(
+        enemy.isLuggage ||
+        enemy.isLuggageBoss ||
+        enemy.archetypeId === 'luggage' ||
+        enemy.type === 'TheLuggage'
+      );
 
-      drawSpriteOrAscii(ctx, rx, ry, resolvedChar, 'transparent', enemy.color, {
-        entityChar: resolvedChar,
-        entityId: resolvedEntityId,
-        direction: enemyDir,
-        animState: enemyAnim,
-        fontSize: enemyFontSize
-      }, tilesetConfig, tilesetImage, animationTick, tileSize);
+      if (isLuggageUnit) {
+        const playerLowHp = gameState.playerStats.hp <= Math.max(1, Math.floor(gameState.playerStats.maxHp * 0.35));
+        renderLuggageSprite(ctx, rx, ry, tileSize, {
+          isBoss: Boolean(enemy.isLuggageBoss || !enemy.isFollower),
+          isFleeing: enemy.state === 'Retreating',
+          isEnraged: Boolean(enemy.isFollower && playerLowHp && enemy.state !== 'Retreating'),
+          isMoving: enemyInterp.isMoving,
+          animationTick,
+        });
+      } else {
+        drawSpriteOrAscii(ctx, rx, ry, resolvedChar, 'transparent', enemy.color, {
+          entityChar: resolvedChar,
+          entityId: resolvedEntityId,
+          direction: enemyDir,
+          animState: enemyAnim,
+          fontSize: enemyFontSize
+        }, tilesetConfig, tilesetImage, animationTick, tileSize);
+      }
 
       if (enemy.isBoss && (!tilesetConfig.enabled || !tilesetImage)) {
         ctx.font = `8px "Inter", sans-serif`;

@@ -151,25 +151,25 @@ export const GuildFactionWarPanel: React.FC<GuildFactionWarPanelProps> = ({
 
               <div className="flex flex-col gap-2">
                 <button
-                  onClick={() => handleBuyTactic('Oakhaven Patrol Offensive', 100, 'chunk_0_0')}
+                  onClick={() => handleBuyTactic('Oakhaven Patrol Offensive', 100, 'borderlands')}
                   disabled={!gameState.faction}
                   className="p-2 bg-slate-900 hover:bg-slate-850 border border-slate-800 rounded text-left text-[10px] font-mono flex justify-between items-center transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <div className="flex flex-col gap-0.5">
                     <span className="font-bold text-slate-200 font-sans">1. Fund Oakhaven Patrol Offensive</span>
-                    <span className="text-[9px] font-mono text-slate-400">Cost: 100 Faction Gold. Gain +20% control in Oakhaven.</span>
+                    <span className="text-[9px] font-mono text-slate-400">Cost: 100 Faction Gold. Gain +20% control in Oakhaven Borderlands.</span>
                   </div>
                   <span className="font-bold text-amber-400">Deploy</span>
                 </button>
 
                 <button
-                  onClick={() => handleBuyTactic('Cove Supply Raid', 150, 'chunk_1_0')}
+                  onClick={() => handleBuyTactic('Cove Supply Raid', 150, 'moonshadow_cove')}
                   disabled={!gameState.faction}
                   className="p-2 bg-slate-900 hover:bg-slate-850 border border-slate-800 rounded text-left text-[10px] font-mono flex justify-between items-center transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <div className="flex flex-col gap-0.5">
                     <span className="font-bold text-slate-200 font-sans">2. Fund Cove Supply Raid</span>
-                    <span className="text-[9px] font-mono text-slate-400">Cost: 150 Faction Gold. Gain +20% control in Cove.</span>
+                    <span className="text-[9px] font-mono text-slate-400">Cost: 150 Faction Gold. Gain +20% control in Moonshadow Cove.</span>
                   </div>
                   <span className="font-bold text-amber-400">Deploy</span>
                 </button>

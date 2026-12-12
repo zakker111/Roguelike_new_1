@@ -1,15 +1,29 @@
-import React from 'react';
-import { GameState, DungeonProp, EquipmentItem, TileType } from '../../types';
-import { PoiType } from '../PoiInteractionOverlay';
+import React, { lazy, Suspense } from 'react';
+import {
+  GameState,
+  DungeonProp,
+  EquipmentItem,
+  CraftedWeapon,
+  TileType,
+  WeaponBaseType,
+  AppTab,
+  AppTabSetter,
+  SoundCallback,
+  LogCallback,
+} from '../../types';
+import type { PoiType } from '../PoiInteractionOverlay';
 import { GameCanvas } from '../GameCanvas';
 import { GameLog } from '../GameLog';
-import { CraftingPanel } from '../CraftingPanel';
-import BestiaryOverlay from '../BestiaryOverlay';
-import { UnifiedInventoryPanel } from '../UnifiedInventoryPanel';
-import { TradeModal } from '../modals/TradeModal';
-import GuildOverlay from '../GuildOverlay';
-import HistoryBookOverlay from '../HistoryBookOverlay';
 import { AppNavigationTabs } from '../AppNavigationTabs';
+
+const CraftingPanel = lazy(() => import('../CraftingPanel').then((m) => ({ default: m.CraftingPanel })));
+const BestiaryOverlay = lazy(() => import('../BestiaryOverlay'));
+const UnifiedInventoryPanel = lazy(() =>
+  import('../UnifiedInventoryPanel').then((m) => ({ default: m.UnifiedInventoryPanel }))
+);
+const TradeModal = lazy(() => import('../modals/TradeModal').then((m) => ({ default: m.TradeModal })));
+const GuildOverlay = lazy(() => import('../GuildOverlay'));
+const HistoryBookOverlay = lazy(() => import('../HistoryBookOverlay'));
 import { PlayerSidebarPanel } from '../panels/PlayerSidebarPanel';
 import { MobileHudBar } from '../panels/MobileHudBar';
 import { MobileCommandPad } from '../panels/MobileCommandPad';
@@ -21,11 +35,11 @@ import { LEVEL_WIDTH, LEVEL_HEIGHT } from '../../utils/gameUtils';
 export interface GameMainViewportProps {
   onOpenQuartermaster?: () => void;
   activeMobileView: boolean;
-  activeTab: any;
-  setActiveTab: (tab: any) => void;
+  activeTab: AppTab;
+  setActiveTab: AppTabSetter;
   gameState: GameState;
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
-  playSound: (sound: string) => void;
+  playSound: SoundCallback;
   scrollTabBar: (direction: 'left' | 'right') => void;
   effectiveMaxHp: number;
   effectivePlayerDef: number;
@@ -34,66 +48,112 @@ export interface GameMainViewportProps {
   setSelectedSpellId: (spellId: string) => void;
   handleUnequipArmor: () => void;
   handleUnequipWeapon: () => void;
-  handleEquipItem: (item: EquipmentItem) => void;
+  handleEquipItem: (item: EquipmentItem, hand?: 'right' | 'left') => void;
   setActivePoi: (poi: PoiType | null) => void;
   handleInteractWithDungeonShrine: (prop: DungeonProp) => void;
   setIsFishingOpen: (open: boolean) => void;
   setIsWorldMapOpen?: (open: boolean) => void;
   handleTileClick: (x: number, y: number) => void;
   shakeTrigger: number;
-  activeTargetedScroll: any;
-  setActiveTargetedScroll: (scroll: any) => void;
+  activeTargetedScroll: EquipmentItem | null;
+  setActiveTargetedScroll: (scroll: EquipmentItem | null) => void;
   handleClearLogs: () => void;
   handleDownloadLogs: () => void;
   makeMove: (dx: number, dy: number) => void;
   handleGKeyInteract: () => void;
   handleBraceDefense: () => void;
-  handleCraftComplete: any;
-  handlePlaceCampfire: any;
-  handlePlaceAnvil: any;
-  handlePlaceBedroll?: any;
-  handlePlaceFieldTent?: any;
-  handleCookMeat: any;
-  handleCookFish: any;
-  handleCookPrimeMeat: any;
-  handleCraftFishingPole: any;
-  handleCraftLockpicks: any;
-  handleCraftHatchet: any;
-  handleCraftPickaxe: any;
-  handleRestCampfire: any;
-  handleMutateItem: any;
-  handleUpgradeItem: any;
-  handleCraftRecallScroll: any;
-  handleCraftSpellScroll: any;
+  handleCraftComplete: (
+    baseType: WeaponBaseType,
+    materialId: string,
+    catalystId: string,
+    category?: 'weapon' | 'armor',
+    armorSubType?: string,
+    overforgeHeat?: number
+  ) => void;
+  handlePlaceCampfire: () => void;
+  handlePlaceAnvil: () => void;
+  handlePlaceBedroll?: () => void;
+  handlePlaceFieldTent?: () => void;
+  handleCookMeat: () => void;
+  handleCookFish: () => void;
+  handleCookPrimeMeat: () => void;
+  handleCraftFishingPole: () => void;
+  handleCraftLockpicks: () => void;
+  handleCraftHatchet: () => void;
+  handleCraftPickaxe: () => void;
+  handleRestCampfire: () => void;
+  handleMutateItem: (
+    targetId: 'current_weapon' | string,
+    materialId: string,
+    catalystId: string,
+    overforgeHeat?: number
+  ) => void;
+  handleUpgradeItem: (
+    targetId: 'current_weapon' | string,
+    materialId: string,
+    overforgeHeat?: number
+  ) => void;
+  handleCraftRecallScroll: () => void;
+  handleCraftSpellScroll: (scrollTemplateId: string) => void;
   onTriggerScriptorium?: (templateId: string) => void;
-  handleCookRecipe: any;
-  handleBrewPotion: any;
-  handleUpgradeApothecary: any;
-  handleEatMeat: any;
-  handleDiscardItem: any;
-  handleDiscardMaterial: any;
-  handleDiscardCatalyst: any;
-  handleShiftCatalyst: any;
-  handleUnstableReactorSurge: any;
-  handleUnequipHelmet: any;
-  handleUnequipBoots: any;
-  handleUnequipShield: any;
-  handleUnequipGloves: any;
-  handleUnequipAmulet: any;
-  handleAdjustAttribute: any;
-  handleStartCaravanTravel: any;
-  handleRepairAll: any;
-  handleRepairItem: any;
-  handleUpgradeBlacksmith: any;
-  handleBuyRumor: any;
-  handleTavernRest: any;
-  handleHireMercenary: any;
-  handleBuyEnchantedGear: any;
-  handleBuyEquipment: any;
-  handleBuyResource: any;
-  handleSellEquipment: any;
-  handleSellResource: any;
-  addLogMessage: any;
+  handleCookRecipe: (
+    recipeId: string,
+    restoringHp: number,
+    restoringMp: number,
+    buff: {
+      name: string;
+      description: string;
+      atkBonus: number;
+      defBonus: number;
+      critBonus: number;
+      speedBonus: number;
+      turnsRemaining: number;
+    } | null,
+    costMaterials: { [matId: string]: number },
+    costCatalysts: { [catId: string]: number },
+    successLog: string
+  ) => void;
+  handleBrewPotion: (
+    recipeId: string,
+    restoringHp: number,
+    restoringMp: number,
+    permanentStats: {
+      str?: number;
+      int?: number;
+      def?: number;
+      lck?: number;
+      exhaustionReduction?: number;
+    },
+    costMaterials: { [matId: string]: number },
+    costCatalysts: { [catId: string]: number },
+    successLog: string
+  ) => void;
+  handleUpgradeApothecary: () => void;
+  handleEatMeat: (foodKey: string) => void;
+  handleDiscardItem: (id: string, qty?: number) => void;
+  handleDiscardMaterial: (id: string, qty?: number) => void;
+  handleDiscardCatalyst: (id: string, qty?: number) => void;
+  handleShiftCatalyst: (sourceCatId: string) => void;
+  handleUnstableReactorSurge: () => void;
+  handleUnequipHelmet: () => void;
+  handleUnequipBoots: () => void;
+  handleUnequipShield: () => void;
+  handleUnequipGloves: () => void;
+  handleUnequipAmulet: () => void;
+  handleAdjustAttribute: (attr: 'str' | 'dex' | 'int' | 'cha' | 'lck', amount: number) => void;
+  handleStartCaravanTravel: (destX: number, destY: number, destName: string) => void;
+  handleRepairAll: () => void;
+  handleRepairItem: (keyOrId: string, item: EquipmentItem | CraftedWeapon, isEquipped: boolean) => void;
+  handleUpgradeBlacksmith: () => void;
+  handleBuyRumor: () => void;
+  handleTavernRest: () => void;
+  handleHireMercenary: (type: 'novice' | 'veteran' | 'champion' | 'merchant_guard' | 'arto') => void;
+  handleBuyEnchantedGear: (type: 'horse' | 'camel' | 'worg' | 'crocodile', price: number, name: string) => void;
+  handleBuyEquipment: (item: EquipmentItem) => void;
+  handleBuyResource: (type: 'material' | 'potion' | 'catalyst', id: string, price: number) => void;
+  handleSellEquipment: (item: EquipmentItem) => void;
+  handleSellResource: (type: 'material' | 'catalyst', id: string, baseValue: number) => void;
+  addLogMessage: LogCallback;
 }
 
 export const GameMainViewport: React.FC<GameMainViewportProps> = ({
@@ -361,161 +421,171 @@ export const GameMainViewport: React.FC<GameMainViewportProps> = ({
             </div>
           )}
 
-          {activeTab === 'forge' && (
-            <div className="flex-grow flex flex-col">
-              {(() => {
-                const adjCampfire = [
-                  { dx: 0, dy: 0 },
-                  { dx: 0, dy: -1 },
-                  { dx: 0, dy: 1 },
-                  { dx: -1, dy: 0 },
-                  { dx: 1, dy: 0 },
-                  { dx: -1, dy: -1 },
-                  { dx: 1, dy: -1 },
-                  { dx: -1, dy: 1 },
-                  { dx: 1, dy: 1 },
-                ].some((d) => {
-                  const nx = gameState.playerX + d.dx;
-                  const ny = gameState.playerY + d.dy;
-                  return (
-                    nx >= 0 &&
-                    nx < LEVEL_WIDTH &&
-                    ny >= 0 &&
-                    ny < LEVEL_HEIGHT &&
-                    gameState.map[ny]?.[nx] === TileType.Campfire
-                  );
-                });
-                const adjAnvil = [
-                  { dx: 0, dy: 0 },
-                  { dx: 0, dy: -1 },
-                  { dx: 0, dy: 1 },
-                  { dx: -1, dy: 0 },
-                  { dx: 1, dy: 0 },
-                  { dx: -1, dy: -1 },
-                  { dx: 1, dy: -1 },
-                  { dx: -1, dy: 1 },
-                  { dx: 1, dy: 1 },
-                ].some((d) => {
-                  const nx = gameState.playerX + d.dx;
-                  const ny = gameState.playerY + d.dy;
-                  const tileAt = gameState.map[ny]?.[nx];
-                  return (
-                    nx >= 0 &&
-                    nx < LEVEL_WIDTH &&
-                    ny >= 0 &&
-                    ny < LEVEL_HEIGHT &&
-                    (tileAt === TileType.Anvil || tileAt === TileType.Fireplace)
-                  );
-                });
-                return (
-                  <CraftingPanel
-                    inventoryMaterials={gameState.inventoryMaterials}
-                    inventoryCatalysts={gameState.inventoryCatalysts}
-                    equipmentInventory={gameState.equipmentInventory}
-                    onCraftWeapon={handleCraftComplete}
-                    currentWeapon={gameState.currentWeapon}
-                    onPlaceCampfire={handlePlaceCampfire}
-                    onPlaceAnvil={handlePlaceAnvil}
-                    onPlaceBedroll={handlePlaceBedroll}
-                    onPlaceFieldTent={handlePlaceFieldTent}
-                    onCookMeat={handleCookMeat}
-                    onCookFish={handleCookFish}
-                    onCookPrimeMeat={handleCookPrimeMeat}
-                    onCraftFishingPole={handleCraftFishingPole}
-                    onCraftLockpicks={handleCraftLockpicks}
-                    onCraftHatchet={handleCraftHatchet}
-                    onCraftPickaxe={handleCraftPickaxe}
-                    onRestCampfire={handleRestCampfire}
-                    isNextToCampfire={adjCampfire}
-                    isNextToAnvil={adjAnvil}
-                    onMutateItem={handleMutateItem}
-                    onUpgradeItem={handleUpgradeItem}
-                    blacksmithForgeLevel={gameState.blacksmithForgeLevel ?? 1}
-                    onCraftRecallScroll={handleCraftRecallScroll}
-                    onCraftSpellScroll={handleCraftSpellScroll}
-                    onTriggerScriptorium={onTriggerScriptorium}
-                    gameState={gameState}
-                    onCookRecipe={handleCookRecipe}
-                    onBrewPotion={handleBrewPotion}
-                    onUpgradeApothecary={handleUpgradeApothecary}
+          {activeTab !== 'dungeon' && (
+            <Suspense
+              fallback={
+                <div className="flex-1 flex items-center justify-center p-8 text-slate-400 text-xs font-mono uppercase tracking-wider">
+                  Loading panel...
+                </div>
+              }
+            >
+              {activeTab === 'forge' && (
+                <div className="flex-grow flex flex-col">
+                  {(() => {
+                    const adjCampfire = [
+                      { dx: 0, dy: 0 },
+                      { dx: 0, dy: -1 },
+                      { dx: 0, dy: 1 },
+                      { dx: -1, dy: 0 },
+                      { dx: 1, dy: 0 },
+                      { dx: -1, dy: -1 },
+                      { dx: 1, dy: -1 },
+                      { dx: -1, dy: 1 },
+                      { dx: 1, dy: 1 },
+                    ].some((d) => {
+                      const nx = gameState.playerX + d.dx;
+                      const ny = gameState.playerY + d.dy;
+                      return (
+                        nx >= 0 &&
+                        nx < LEVEL_WIDTH &&
+                        ny >= 0 &&
+                        ny < LEVEL_HEIGHT &&
+                        gameState.map[ny]?.[nx] === TileType.Campfire
+                      );
+                    });
+                    const adjAnvil = [
+                      { dx: 0, dy: 0 },
+                      { dx: 0, dy: -1 },
+                      { dx: 0, dy: 1 },
+                      { dx: -1, dy: 0 },
+                      { dx: 1, dy: 0 },
+                      { dx: -1, dy: -1 },
+                      { dx: 1, dy: -1 },
+                      { dx: -1, dy: 1 },
+                      { dx: 1, dy: 1 },
+                    ].some((d) => {
+                      const nx = gameState.playerX + d.dx;
+                      const ny = gameState.playerY + d.dy;
+                      const tileAt = gameState.map[ny]?.[nx];
+                      return (
+                        nx >= 0 &&
+                        nx < LEVEL_WIDTH &&
+                        ny >= 0 &&
+                        ny < LEVEL_HEIGHT &&
+                        (tileAt === TileType.Anvil || tileAt === TileType.Fireplace)
+                      );
+                    });
+                    return (
+                      <CraftingPanel
+                        inventoryMaterials={gameState.inventoryMaterials}
+                        inventoryCatalysts={gameState.inventoryCatalysts}
+                        equipmentInventory={gameState.equipmentInventory}
+                        onCraftWeapon={handleCraftComplete}
+                        currentWeapon={gameState.currentWeapon}
+                        onPlaceCampfire={handlePlaceCampfire}
+                        onPlaceAnvil={handlePlaceAnvil}
+                        onPlaceBedroll={handlePlaceBedroll}
+                        onPlaceFieldTent={handlePlaceFieldTent}
+                        onCookMeat={handleCookMeat}
+                        onCookFish={handleCookFish}
+                        onCookPrimeMeat={handleCookPrimeMeat}
+                        onCraftFishingPole={handleCraftFishingPole}
+                        onCraftLockpicks={handleCraftLockpicks}
+                        onCraftHatchet={handleCraftHatchet}
+                        onCraftPickaxe={handleCraftPickaxe}
+                        onRestCampfire={handleRestCampfire}
+                        isNextToCampfire={adjCampfire}
+                        isNextToAnvil={adjAnvil}
+                        onMutateItem={handleMutateItem}
+                        onUpgradeItem={handleUpgradeItem}
+                        blacksmithForgeLevel={gameState.blacksmithForgeLevel ?? 1}
+                        onCraftRecallScroll={handleCraftRecallScroll}
+                        onCraftSpellScroll={handleCraftSpellScroll}
+                        onTriggerScriptorium={onTriggerScriptorium}
+                        gameState={gameState}
+                        onCookRecipe={handleCookRecipe}
+                        onBrewPotion={handleBrewPotion}
+                        onUpgradeApothecary={handleUpgradeApothecary}
+                      />
+                    );
+                  })()}
+                </div>
+              )}
+
+              {activeTab === 'bestiary' && (
+                <div className="flex-1 flex flex-col min-h-0">
+                  <BestiaryOverlay
+                    defeatedEnemiesCount={gameState.defeatedEnemiesCount || {}}
+                    inline={true}
                   />
-                );
-              })()}
-            </div>
-          )}
+                </div>
+              )}
 
-          {activeTab === 'bestiary' && (
-            <div className="flex-1 flex flex-col min-h-0">
-              <BestiaryOverlay
-                defeatedEnemiesCount={gameState.defeatedEnemiesCount || {}}
-                inline={true}
-              />
-            </div>
-          )}
+              {activeTab === 'inventory' && (
+                <UnifiedInventoryPanel
+                  gameState={gameState}
+                  setGameState={setGameState}
+                  handleEatMeat={handleEatMeat}
+                  handleEquipItem={handleEquipItem}
+                  handleDiscardItem={handleDiscardItem}
+                  handleDiscardMaterial={handleDiscardMaterial}
+                  handleDiscardCatalyst={handleDiscardCatalyst}
+                  handleShiftCatalyst={handleShiftCatalyst}
+                  handleUnstableReactorSurge={handleUnstableReactorSurge}
+                  handleUnequipHelmet={handleUnequipHelmet}
+                  handleUnequipArmor={handleUnequipArmor}
+                  handleUnequipBoots={handleUnequipBoots}
+                  handleUnequipWeapon={handleUnequipWeapon}
+                  handleUnequipShield={handleUnequipShield}
+                  handleUnequipGloves={handleUnequipGloves}
+                  handleUnequipAmulet={handleUnequipAmulet}
+                  handleAdjustAttribute={handleAdjustAttribute}
+                  playSound={playSound}
+                />
+              )}
 
-          {activeTab === 'inventory' && (
-            <UnifiedInventoryPanel
-              gameState={gameState}
-              setGameState={setGameState}
-              handleEatMeat={handleEatMeat}
-              handleEquipItem={handleEquipItem}
-              handleDiscardItem={handleDiscardItem}
-              handleDiscardMaterial={handleDiscardMaterial}
-              handleDiscardCatalyst={handleDiscardCatalyst}
-              handleShiftCatalyst={handleShiftCatalyst}
-              handleUnstableReactorSurge={handleUnstableReactorSurge}
-              handleUnequipHelmet={handleUnequipHelmet}
-              handleUnequipArmor={handleUnequipArmor}
-              handleUnequipBoots={handleUnequipBoots}
-              handleUnequipWeapon={handleUnequipWeapon}
-              handleUnequipShield={handleUnequipShield}
-              handleUnequipGloves={handleUnequipGloves}
-              handleUnequipAmulet={handleUnequipAmulet}
-              handleAdjustAttribute={handleAdjustAttribute}
-              playSound={playSound}
-            />
-          )}
+              {activeTab === 'market' && (
+                <TradeModal
+                  gameState={gameState}
+                  setGameState={setGameState}
+                  setActiveTab={setActiveTab}
+                  handleStartCaravanTravel={handleStartCaravanTravel}
+                  handleRepairAll={handleRepairAll}
+                  handleRepairItem={handleRepairItem}
+                  handleUpgradeBlacksmith={handleUpgradeBlacksmith}
+                  handleUpgradeApothecary={handleUpgradeApothecary}
+                  handleBuyRumor={handleBuyRumor}
+                  handleTavernRest={handleTavernRest}
+                  handleHireMercenary={handleHireMercenary}
+                  handleBuyEnchantedGear={handleBuyEnchantedGear}
+                  handleBuyEquipment={handleBuyEquipment}
+                  handleBuyResource={handleBuyResource}
+                  handleSellEquipment={handleSellEquipment}
+                  handleSellResource={handleSellResource}
+                  playSound={playSound}
+                />
+              )}
 
-          {activeTab === 'market' && (
-            <TradeModal
-              gameState={gameState}
-              setGameState={setGameState}
-              setActiveTab={setActiveTab}
-              handleStartCaravanTravel={handleStartCaravanTravel}
-              handleRepairAll={handleRepairAll}
-              handleRepairItem={handleRepairItem}
-              handleUpgradeBlacksmith={handleUpgradeBlacksmith}
-              handleUpgradeApothecary={handleUpgradeApothecary}
-              handleBuyRumor={handleBuyRumor}
-              handleTavernRest={handleTavernRest}
-              handleHireMercenary={handleHireMercenary}
-              handleBuyEnchantedGear={handleBuyEnchantedGear}
-              handleBuyEquipment={handleBuyEquipment}
-              handleBuyResource={handleBuyResource}
-              handleSellEquipment={handleSellEquipment}
-              handleSellResource={handleSellResource}
-              playSound={playSound}
-            />
-          )}
+              {activeTab === 'guild' && (
+                <GuildOverlay
+                  gameState={gameState}
+                  setGameState={setGameState}
+                  addLogMessage={addLogMessage}
+                  playSound={playSound}
+                />
+              )}
 
-          {activeTab === 'guild' && (
-            <GuildOverlay
-              gameState={gameState}
-              setGameState={setGameState}
-              addLogMessage={addLogMessage}
-              playSound={playSound}
-            />
-          )}
-
-          {activeTab === 'chronicles' && (
-            <div className="flex-1 flex flex-col min-h-0">
-              <HistoryBookOverlay
-                unlockedChapters={gameState.unlockedChapters || []}
-                poisCount={gameState.poisCount || 0}
-                onClose={() => setActiveTab('dungeon')}
-                inline={true}
-              />
-            </div>
+              {activeTab === 'chronicles' && (
+                <div className="flex-1 flex flex-col min-h-0">
+                  <HistoryBookOverlay
+                    unlockedChapters={gameState.unlockedChapters || []}
+                    poisCount={gameState.poisCount || 0}
+                    onClose={() => setActiveTab('dungeon')}
+                    inline={true}
+                  />
+                </div>
+              )}
+            </Suspense>
           )}
         </div>
 

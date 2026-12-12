@@ -5,6 +5,7 @@
 
 import { Enemy, EnemyType } from '../../../types';
 import { AITacticContext, AITacticResult, safeDispatchEffect } from './types';
+import { runChance } from '../../../engine/rules/DeterministicRng';
 
 /**
  * AI Strategy: Support Healer & Buffer Phase.
@@ -111,7 +112,7 @@ export function executeSupportTactics(ctx: AITacticContext): AITacticResult | nu
   }
 
   // 2. Scan for heavy/elite allies to buff
-  if (Math.random() < 0.45) {
+  if (runChance(0.45)) {
     let buffTarget: Enemy | null = null;
     for (let targetIdx = 0; targetIdx < nextEnemies.length; targetIdx++) {
       const ally = nextEnemies[targetIdx];

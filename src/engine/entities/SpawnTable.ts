@@ -4,6 +4,7 @@
  */
 
 import { SpawnTable } from './types';
+import { nextRunRandom } from '../rules/DeterministicRng';
 
 /**
  * Registry of reusable spawn tables for biomes, dungeon tiers, and encounters.
@@ -108,7 +109,7 @@ class SpawnTableRegistryClass {
   /**
    * Roll a random enemy ID from a table given current depth and threat tier.
    */
-  public rollEnemy(tableId: string, depth = 1, threatTier = 1): string | null {
+  public rollEnemy(tableId: string, depth = 1, threatTier = 1, rngFloat: () => number = nextRunRandom): string | null {
     const table = this.get(tableId);
     if (!table || table.entries.length === 0) return null;
 
@@ -124,7 +125,7 @@ class SpawnTableRegistryClass {
     const totalWeight = validEntries.reduce((sum, entry) => sum + entry.weight, 0);
     if (totalWeight <= 0) return validEntries[0].enemyId;
 
-    let roll = Math.random() * totalWeight;
+    let roll = rngFloat() * totalWeight;
     for (const entry of validEntries) {
       if (roll < entry.weight) {
         return entry.enemyId;

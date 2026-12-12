@@ -5,6 +5,7 @@
 
 import { Enemy, EnemyState } from '../../types';
 import { getLeaderPanicQuote, getSurrenderQuote } from '../../utils/fleeQuotes';
+import { nextRunInt, runChance } from '../../engine/rules/DeterministicRng';
 
 export interface MoraleBreakResult {
   updatedEnemies: Enemy[];
@@ -93,13 +94,13 @@ export function triggerSquadMoraleBreakOnLeaderDeath(
     }
 
     const breakChance = enemy.isElite ? 0.35 : 0.85;
-    if (Math.random() < breakChance) {
+    if (runChance(breakChance)) {
       panickedCount++;
       const updatedEnemy: Enemy = {
         ...enemy,
         state: EnemyState.Retreating,
         isPanicked: true,
-        panicTurns: 6 + Math.floor(Math.random() * 4),
+        panicTurns: nextRunInt(6, 9),
       };
 
       // Drop panic loot (scattered coins & scrap) if not dropped yet
@@ -108,7 +109,7 @@ export function triggerSquadMoraleBreakOnLeaderDeath(
         droppedPiles.push({
           x: enemy.x,
           y: enemy.y,
-          gold: Math.floor(Math.random() * 4) + 2,
+          gold: nextRunInt(2, 5),
           materials: ['mat_tempered_scrap'],
         });
       }
@@ -182,7 +183,7 @@ export function checkDesperateSurrender(
   }
 
   // 35% chance to surrender when isolated & low HP
-  if (Math.random() < 0.35) {
+  if (runChance(0.35)) {
     const quote = getSurrenderQuote();
     const updatedEnemy: Enemy = {
       ...enemy,
@@ -197,7 +198,7 @@ export function checkDesperateSurrender(
       droppedLoot = {
         x: enemy.x,
         y: enemy.y,
-        gold: Math.floor(Math.random() * 4) + 2,
+        gold: nextRunInt(2, 5),
         materials: ['mat_tempered_scrap'],
       };
     }
