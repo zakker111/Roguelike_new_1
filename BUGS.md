@@ -5,6 +5,15 @@
 
 ### Recent Gameplay, AI, UI & Stability Resolutions
 
+- **[RESOLVED] XP Progression Edge Cases, Overwritten Rest Healing, Unconsumed Catalysts & GitHub Pages 404 Loop (v8.19.0)**
+  - **What was reported / Fixed**: Caravan tactical victories, quest/shrine/watchtower/Luggage XP payouts, Fireplace/Bed healing, and catalyst consumption during item mutation had state-sync and edge-case bugs; `public/404.html` could redirect-loop on GitHub user sites.
+  - **Root Cause & Fix**:
+    1. Guarded `applyPlayerXpAndLevelUps` (`src/utils/levelUp.ts`) against zero, negative, or `NaN` thresholds and unified XP/level-up resolution across `usePlayerAttack.ts`, `useQuestsAndGuild.ts`, `useShrineAndPoiChoices.ts`, `aiCombatAggregator.ts`, `useEnemyAI.ts`, and `useStepResolver.ts`.
+    2. Merged Fireplace/Bed healing and follower rest recovery into the final `setGameState` payload in `src/hooks/app/movement/useStepResolver.ts` so rest healing is never overwritten.
+    3. Persisted `inventoryCatalysts: nextCats` on mutation success in `src/hooks/crafting/useEquipmentCrafting.ts`.
+    4. Guarded `BossStrategy` (`src/engine/ai/strategies/BossStrategy.ts`) against `maxHp <= 0` division and routed relic draft shuffling, camping, foraging, game loop ticks, and Luggage helpers through `DeterministicRng`.
+    5. Upgraded `public/404.html` to probe candidate base roots via `manifest.json` with a `sessionStorage` redirect-loop guard and preserved query/hash parameters.
+
 - **[RESOLVED] Tavern & Building Ladders Warping to Dungeon Depth 1 / Chunk Map Corruption (v8.17.0)**
   - **What was reported / Fixed**: Climbing a tavern or multi-story building ladder (`StairsUp` / `StairsDown` / `G` key / `<` or `>`) could fall through into `descendToDungeonFirstFloor` and warp the player into Abyss Floor 1, or overwrite second/ground-floor overworld chunk maps.
   - **Root Cause & Fix**:

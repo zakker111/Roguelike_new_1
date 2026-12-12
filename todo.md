@@ -122,10 +122,11 @@ Turn the existing `Roguelike_new_1` project into a reliable, modular, reusable r
 
 ---
 
-## 📊 Verification & Test Metrics
-- Test Suites: 104 passing (780/780 unit/integration tests).
+## 📊 Verification & Test Metrics (v8.19.0)
+- Test Suites: 105 passing (790/790 unit/integration tests).
 - Linting: 0 TypeScript errors (`tsc --noEmit`).
 - Data Catalogs: 31 JSON catalogs validated.
 - Standalone Validation: 0 errors, 0 warnings across all enemies, items, weapons, and drops.
+- Deployment & Landing: Version `v8.19.0` visible on landing screen; GitHub Pages workflow & subpath compatibility verified.
 - Gameplay Simulations: 100% green across all 28 simulated gameplay runs.
 

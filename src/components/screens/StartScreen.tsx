@@ -14,6 +14,8 @@ export interface StartScreenProps {
   onContinueSavedGame?: () => void;
 }
 
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '8.19.0';
+
 const fmtDate = (iso: string) => {
   if (!iso) return '—';
   try {
@@ -66,6 +68,9 @@ export const StartScreen: React.FC<StartScreenProps> = ({
         <h2 className="text-xl font-bold tracking-tight uppercase font-sans mb-1 text-slate-100">
           Assemble the Ultimate Alloy
         </h2>
+        <div id="landing-version" className="text-[11px] font-mono tracking-widest uppercase text-amber-400/80 mb-3">
+          Abyss Rogue &middot; v{APP_VERSION}
+        </div>
         <p className="text-xs text-slate-400 leading-relaxed mb-6">
           Enter modular chambers populated with strategic Goblins, Orcs, spellcasters, and spikes. 
           Gather Mithril, Obsidian blocks, and elemental crystals on the floor to construct fully custom physical properties.

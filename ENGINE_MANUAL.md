@@ -229,10 +229,10 @@ npm run validate:content
 
 ### Running the Full Test Suite
 ```bash
-# Executes all 95 test suites (685 unit tests across the repository)
+# Executes all 105 test suites (790 unit tests across the repository)
 npm test
 
-# Executes all engine-specific test suites (113 unit tests)
+# Executes all engine-specific test suites
 npx vitest run src/tests/engine/
 ```
 

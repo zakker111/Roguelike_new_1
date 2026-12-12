@@ -406,7 +406,7 @@ Welcome, Sovereign Creator! This guide is designed to help you, or any developer
   │   ├── wildernessCamping.ts   # Wilderness Campsite Quality, Insulation & Night-Watch Sentry Engine
   │   └── worldThreat.ts         # Adaptive world threat & chaos calculation
   │
-  └── 📂 tests                   # Automated Vitest Engine Test Suites (95 test files, 685 passing tests 100% green)
+  └── 📂 tests                   # Automated Vitest Engine Test Suites (105 test files, 790 passing tests 100% green)
       ├── ai.test.ts             # Pathfinding, Bresenham line of sight & enemy AI tests
       ├── appHooksAndGameStateFactory.test.ts # App hooks & game state factory tests
       ├── appModalRouter.test.tsx # Unified App Modal Router component mounting & overlay isolation tests
@@ -2600,7 +2600,7 @@ node scripts/validateJson.cjs
 # Scan all source modules for circular dependencies and broken imports:
 node scripts/auditCodebase.cjs
 ```
-- **Test Suite Status**: 95 test suites, 685 unit tests passing 100% green.
+- **Test Suite Status**: 105 test suites, 790 unit tests passing 100% green.
 - **Catalog Validation**: 31 JSON catalogs validated with zero schema defects.
 - **Content Validation**: Automated referential integrity validator verifying enemies, items, catalysts, recipes, and weapons with 0 errors.
 - **Import Audit**: 666 source and data files scanned with zero broken imports or orphaned modules.

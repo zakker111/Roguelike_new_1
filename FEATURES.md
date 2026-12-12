@@ -1435,6 +1435,13 @@ Delivered immediate tactical battle deployment and UI scene isolation for carava
 - **Non-Intrusive Tactical Combat HUD**: Renders a compact floating top banner with wagon hull health, alive hostile count, alive guard count, and fallback options.
 - **Lossless State Restoration**: Slaying all ambushers or retreating cleanly restores overworld map dimensions, corpses, loot piles, and rewards without memory or state leaks.
 
+## 82. Production Hardening, Deterministic PRNG, Landing Version & GitHub Pages Compatibility (v8.19.0)
+
+Completed full playtest readiness, code splitting, deterministic simulation, landing page version visibility, and GitHub Pages deployment hardening:
+- **Landing Page Version Display (`StartScreen.tsx`, `vite.config.ts`)**: Synchronizes `package.json` version automatically via `__APP_VERSION__` and renders `Abyss Rogue · v8.19.0` cleanly on the landing screen alongside **Continue Saved Expedition**, **Save**, and **Export JSON** controls.
+- **Deterministic PRNG & Headless Unification (`DeterministicRng`, `TurnEngine`, `DungeonManager`)**: Seeded run-scoped PRNG across combat, AI, loot, spells, camping, foraging, traps, relics, and replayable `ErrorBoundary` diagnostics.
+- **GitHub Pages Ready (`.github/workflows/deploy.yml`, `public/404.html`, `public/.nojekyll`)**: Uses `actions/configure-pages@v5`, relative `./` bundle/asset paths, and loop-safe `404.html` base probing verified across 105 test suites (790 passing tests).
+
 
 
 

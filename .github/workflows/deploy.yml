@@ -43,6 +43,9 @@ jobs:
           npm run lint
           npm test
 
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
       - name: Build production bundle
         run: npm run build
 

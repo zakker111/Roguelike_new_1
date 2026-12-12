@@ -1,5 +1,7 @@
 # Abyss Rogue: Chronicles of the Forge
 
+**Current Release: `v8.19.0`**
+
 Abyss Rogue is a highly interactive, procedurally generated full-screen tactical roguelike RPG with durable persistence, deep combat systems, and a dynamic material crafting system.
 
 ### 🌐 Local Development & Deployment
@@ -505,7 +507,7 @@ npm run validate:content
 # Run codebase import integrity check + JSON lint + content validation + TypeScript linter + Vitest suite
 npm run verify
 ```
-This audits all source files and 31 JSON data catalogs for broken relative imports and referential integrity (`validateContent.cjs`), validates TypeScript types (`tsc --noEmit`), and executes all 101 Vitest test suites (**763/763 tests passing 100% green**), including the newly verified Reusable Roguelike Engine (`ENGINE_MANUAL.md`), Dynamic Radiant Quest & Contract Engine (`QuestEngine`), Adaptive 4-Season Environmental Engine (`SeasonEngine`), Generic Combat & Inventory Systems, Modular Dungeon Generators, Unified Event Bus, Action Mutator Hook Pipelines, Reactive Storyteller, and Cinematic Color Grading suites.
+This audits all source files and 31 JSON data catalogs for broken relative imports and referential integrity (`validateContent.cjs`), validates TypeScript types (`tsc --noEmit`), and executes all 105 Vitest test suites (**790/790 tests passing 100% green**), including the Reusable Roguelike Engine (`ENGINE_MANUAL.md`), Dynamic Radiant Quest & Contract Engine (`QuestEngine`), Adaptive 4-Season Environmental Engine (`SeasonEngine`), Deterministic PRNG (`DeterministicRng`), GitHub Pages compatibility checks, Generic Combat & Inventory Systems, Modular Dungeon Generators, Unified Event Bus, Action Mutator Hook Pipelines, Reactive Storyteller, and Cinematic Color Grading suites.
 
 ---
 
@@ -549,10 +551,10 @@ Abyss Rogue features an extensible event-driven architecture (`/src/events/`) th
 Abyss Rogue is configured for out-of-the-box deployment to **GitHub Pages** using automated GitHub Actions CI/CD.
 
 ### Features Configured for GitHub Launch:
-- **Resilient CI/CD Workflow (`.github/workflows/deploy.yml`)**: Automatically validates JSON catalogs, tests imports, runs the full test suite, builds the production bundle, and deploys to GitHub Pages on every push to `main` or `master`. Features an automated lockfile fallback (`npm ci || npm install`) ensuring seamless execution regardless of platform differences.
+- **Resilient CI/CD Workflow (`.github/workflows/deploy.yml`)**: Automatically validates JSON catalogs, tests imports, runs the full test suite, configures GitHub Pages (`actions/configure-pages@v5`), builds the production bundle, and deploys to GitHub Pages on every push to `main` or `master`. Features an automated lockfile fallback (`npm ci || npm install`) ensuring seamless execution regardless of platform differences.
 - **Dedicated Lockfile (`package-lock.json`)**: Version-pinned lockfile committed in repository root for fast, deterministic, reproducible builds.
-- **Subpath & Custom Domain Compatibility**: Configured `base: './'` in `vite.config.ts` and relative paths in `public/manifest.json` and `index.html` so the game runs on `https://<username>.github.io/<repo>/` or any custom domain.
-- **SPA Fallback Routing (`public/404.html`)**: Prevents 404 errors on deep links or manual refreshes by redirecting back to the root application.
+- **Subpath & Custom Domain Compatibility**: Configured `base: './'` in `vite.config.ts` and relative paths in `public/manifest.json` and `index.html` so the game runs on `https://<username>.github.io/<repo>/`, user sites (`https://<username>.github.io/`), or any custom domain.
+- **SPA Fallback Routing (`public/404.html`)**: Probes candidate base paths via `manifest.json` with `sessionStorage` loop protection and query/hash preservation to redirect deep links cleanly back to the app root.
 - **Jekyll Disabled (`public/.nojekyll`)**: Bypasses GitHub Jekyll processing so all Vite asset files and underscored directories load smoothly.
 - **Open Source License (`LICENSE`)**: Standard MIT License included for distribution.
 
@@ -561,7 +563,7 @@ Abyss Rogue is configured for out-of-the-box deployment to **GitHub Pages** usin
    ```bash
    git init
    git add .
-   git commit -m "feat: Abyss Rogue v8.18.0 release - Dynamic Radiant Quest & Contract Engine"
+   git commit -m "feat: Abyss Rogue v8.19.0 release - Production Hardening, Deterministic PRNG & GitHub Pages Compatibility"
    git branch -M main
    git remote add origin https://github.com/<YOUR_USERNAME>/<YOUR_REPOSITORY_NAME>.git
    git push -u origin main

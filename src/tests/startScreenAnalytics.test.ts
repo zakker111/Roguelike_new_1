@@ -24,7 +24,12 @@ if (!Object.getOwnPropertyDescriptor(g.document, 'cookie')) {
 }
 g.document.referrer = 'https://www.reddit.com/r/roguelikes/post123';
 
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import fs from 'fs';
+import path from 'path';
 import { describe, it, expect, beforeEach } from 'vitest';
+import { StartScreen } from '../components/screens/StartScreen';
 import {
   readPlayStats,
   recordVisit,
@@ -90,5 +95,12 @@ describe('Start screen play-tracking cookie', () => {
     expect(gameStartCall).toBeTruthy();
     expect((gameStartCall as any)[2].times_played).toBeGreaterThanOrEqual(1);
     delete g.gtag;
+  });
+
+  it('displays the current application version on the landing page', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8'));
+    const html = renderToStaticMarkup(React.createElement(StartScreen, { onStartNewGame: () => {} }));
+    expect(html).toContain('id="landing-version"');
+    expect(html).toContain(`v${pkg.version}`);
   });
 });

@@ -6,6 +6,22 @@ This document serves as the chronological history and version log of newly compl
 
 ### Game Roadmap & Upcoming Releases
 
+## [v8.19.0] — Production Hardening, Deterministic Simulation, Bug Fixes, Landing Version & GitHub Pages Compatibility (December 12, 2026)
+*Completed Priorities 1–3 production readiness, unified deterministic PRNG simulation (`DeterministicRng`), resolved critical combat/resting/crafting/XP runtime bugs, exposed the active release version directly on the landing page (`StartScreen.tsx`), and hardened GitHub Pages hosting (`public/404.html`, `.github/workflows/deploy.yml`). Verified across 105 test suites and 790 passing tests (100% green).*
+
+- **1. Landing Page Version Indicator (`vite.config.ts`, `src/declarations.d.ts`, `src/components/screens/StartScreen.tsx`)**:
+  - Exposed `__APP_VERSION__` automatically from `package.json` via Vite `define` and rendered `Abyss Rogue · v8.19.0` (`#landing-version`) cleanly on the landing screen.
+- **2. GitHub Pages Deployment Hardening (`.github/workflows/deploy.yml`, `public/404.html`, `src/tests/githubPagesCompatibility.test.ts`)**:
+  - Added `actions/configure-pages@v5` to `.github/workflows/deploy.yml`.
+  - Upgraded `public/404.html` to probe candidate base roots via `manifest.json` with a `sessionStorage` redirect-loop guard and query/hash preservation across project subpaths, user/org sites, and custom domains.
+  - Added `src/tests/githubPagesCompatibility.test.ts` and verified HTTP `200 OK` asset serving under a `/<repo>/` subpath.
+- **3. Playtest Readiness, Bundle Optimization & Architectural Debt Cleanup**:
+  - Added guarded `localStorage` save detection and **Continue Saved Expedition** / **Save** / **Export JSON** flows (`StartScreen.tsx`, `AppHeaderBar.tsx`), pure `useCaravanTravel` state helpers, manual layout override persistence, lazy-loaded modals/screens with Vite `manualChunks`, unified `ContentRegistry` + `EffectRegistry` bootstrapping, and `movement`/`loot`/`spell` hook pipelines.
+  - Connected `TurnEngine` speed scheduling, `DungeonManager` layouts, and run-scoped `DeterministicRng` seeding across combat, AI, loot, spells, camping, foraging, traps, elemental propagation, and replayable `ErrorBoundary` bug reports.
+- **4. Runtime Bug Fixes (`useStepResolver.ts`, `usePlayerAttack.ts`, `useQuestsAndGuild.ts`, `useShrineAndPoiChoices.ts`, `useEnemyAI.ts`, `aiCombatAggregator.ts`, `useEquipmentCrafting.ts`, `levelUp.ts`, `BossStrategy.ts`)**:
+  - Resolved caravan victory, quest, shrine, watchtower, and subdued Luggage XP awards via guarded `applyPlayerXpAndLevelUps` (preventing infinite loops on `<= 0` or `NaN` thresholds).
+  - Preserved Fireplace/Bed rest healing in `useStepResolver.ts`, fixed catalyst consumption in `handleMutateItem`, guarded `BossStrategy` `maxHp: 0` division, and moved `getRandomRelicDraft` to unbiased deterministic Fisher-Yates shuffling.
+
 ## [v8.18.0] — Dynamic Radiant Quest & Contract Engine (`QuestEngine`) (November 12, 2026)
 *Engineered a modular, infinitely replayable Dynamic Radiant Quest & Contract Sub-Engine (`src/engine/quests/`). Replaced static hardcoded notice boards with a data-driven procedural contract generator scaling across 5 quest archetypes (`bounty`, `beast_hunt`, `supply_requisition`, `relic_delve`, `faction_skirmish`) and 5 difficulty tiers (`novice` to `legendary`). Integrated seamlessly into town quest board replenishment (`QuestBoardOverlay.tsx`, `useQuestAndGuildHandlers.ts`), combat kill resolution (`usePlayerAttack.ts`), dungeon floor delves (`usePlayerMovement.ts`), and `ContentRegistry.getInstance().quests`. Verified with 16 dedicated unit tests (`QuestEngine.test.ts`), bringing total test coverage to 99 test suites and 742 passing unit tests.*
 
